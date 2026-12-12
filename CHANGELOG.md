@@ -7,7 +7,6 @@ version from this file.
 ## Unreleased
 
 ### Fixed
-<<<<<<< HEAD
 - **A corner's mitre is no longer cut short at 4**: the skew openMapper puts on two splines that
   meet is the tangent of half the turn, and it stopped at 4 - a joint of about 152°. Turning a
   road past that angle left the two profiles unmited, so one side stuck out. It now goes on to
@@ -24,14 +23,12 @@ version from this file.
   stop flags) or whose heading was 706° saved the clamped value back as an edit, turning it. Any
   angle is now kept as the map wrote it and as it is typed, as Omsi.exe keeps it; the game
   itself wraps a heading when it draws it.
-=======
 - **Pictures a sign's script names in `{init}`** (`[matl_freetex]`): the editor runs the object's
   `{init}` block on the map's labels before it reads the picture's name, as openOMSI and
   Omsi.exe do. The Hong Kong bus stops build the path there
   (`"..\..\CDLX\KMB\texture\" (L.$.BusStopName) $+ (S.$.BusStopName)`), so their `NT\...`
   pictures were left bare in the editor although the game drew them. A `{frame}` block
   cannot do this: the picture is chosen when the object is placed.
->>>>>>> origin/main
 
 ## 0.3.12 - 2026-12-10
 
