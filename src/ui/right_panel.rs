@@ -201,9 +201,13 @@ pub(super) fn properties(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, l
                         let r = o.rot;
                         let mut v = [r[1], r[2], r[0]];
                         ui.vertical(|ui| {
-                            let ch = crate::ui_xform::xyz(ui, &mut v, ed.rot_drag, "°", 2, Some((-360.0, 720.0)), [tr("Tilt forward (pitch)", "Наклон вперёд (тангаж)"), tr("Bank to the side (roll)", "Крен вбок"), tr("Heading", "Направление (курс)")]);
+                            // (no range, and the heading kept as typed: Omsi.exe's own fields
+                            // take any angle, and a map holds what it holds - a range here
+                            // rewrote a placement's bank of 930° to 720° and its heading of
+                            // 706° to 346° as soon as the panel showed them)
+                            let ch = crate::ui_xform::xyz(ui, &mut v, ed.rot_drag, "°", 2, None, [tr("Tilt forward (pitch)", "Наклон вперёд (тангаж)"), tr("Bank to the side (roll)", "Крен вбок"), tr("Heading", "Направление (курс)")]);
                             if ch.iter().any(|c| *c) {
-                                new_rot = Some([v[2].rem_euclid(360.0), v[0], v[1]]);
+                                new_rot = Some([v[2], v[0], v[1]]);
                             }
                             ui.horizontal(|ui| {
                                 if icons::small(ui, Icon::Road, tr("Turn it the way the nearest road runs beside it", "Повернуть по ходу ближайшей дороги рядом")).clicked() {
@@ -216,7 +220,7 @@ pub(super) fn properties(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, l
                                     lean_surface = true;
                                 }
                                 if (r[1] != 0.0 || r[2] != 0.0) && icons::small(ui, Icon::Restart, tr("Stand it upright again", "Поставить ровно")).clicked() {
-                                    new_rot = Some([r[0].rem_euclid(360.0), 0.0, 0.0]);
+                                    new_rot = Some([r[0], 0.0, 0.0]);
                                 }
                             });
                         });
@@ -492,8 +496,11 @@ pub(super) fn properties(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, l
                     let mut mode = s.terrain_align.map(|v| v as u8).unwrap_or(s.terrain_align_flag as u8);
                     prop_row(ui, tr("Skew", "Скос"), |ui| {
                         ui.horizontal(|ui| {
-                            let a = ui.add(egui::DragValue::new(&mut skew.0).speed(0.01).range(-4.0..=4.0).max_decimals(3)).on_hover_text(tr("The start cut on a slant: 1 is 45° (two fences meeting at a corner: 1 and -1)", "Скошенный срез в начале: 1: это 45° (два забора в углу: 1 и -1)"));
-                            let b = ui.add(egui::DragValue::new(&mut skew.1).speed(0.01).range(-4.0..=4.0).max_decimals(3)).on_hover_text(tr("The end cut on a slant", "Скошенный срез в конце"));
+                            // (no range: Omsi.exe's own field takes any slant, and a map holds
+                            // what it holds - a clamp here rewrote the values of a real map's
+                            // white lines, which reach 70, as soon as the panel showed them)
+                            let a = ui.add(egui::DragValue::new(&mut skew.0).speed(0.01).max_decimals(3)).on_hover_text(tr("The start cut on a slant: 1 is 45° (two fences meeting at a corner: 1 and -1)", "Скошенный срез в начале: 1: это 45° (два забора в углу: 1 и -1)"));
+                            let b = ui.add(egui::DragValue::new(&mut skew.1).speed(0.01).max_decimals(3)).on_hover_text(tr("The end cut on a slant", "Скошенный срез в конце"));
                             if a.changed() || b.changed() {
                                 spline_extra = Some((skew.0, skew.1, mode));
                             }
