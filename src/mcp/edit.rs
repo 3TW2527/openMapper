@@ -874,6 +874,9 @@ impl Server {
             },
             lights: Default::default(),
             crossings: Vec::new(),
+            unmarked: Default::default(),
+            approaches: Default::default(),
+            midblock: Default::default(),
             templates: a.bool("templates").unwrap_or(true).then(|| self.roots.clone()),
             minis: Vec::new(),
         };

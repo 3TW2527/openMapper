@@ -27,6 +27,8 @@ pub enum Source {
 
 pub struct RoadPlan {
     pub net: Network,
+    /// Streets whose source ways explicitly exclude lane markings.
+    pub unmarked: HashSet<usize>,
     /// Per street: lanes forward and back (a divided street's two carriageways), and where
     /// they came from.
     pub lanes: Vec<(u8, u8, Source)>,
@@ -436,7 +438,10 @@ pub fn plan(ev: &Evidence, opt: &Options) -> RoadPlan {
     if !net.merges.is_empty() {
         notes.push(format!("{} {}", crate::i18n::tr("Slip roads merging:", "Съезды и въезды:"), net.merges.len()));
     }
-    RoadPlan { net, lanes, tracks, notes }
+    let unmarked = net.streets.iter().enumerate().filter_map(|(i, s)| {
+        (!s.ways.is_empty() && s.ways.iter().all(|id| by_id.get(id).is_some_and(|w| w.tag("lane_markings") == "no"))).then_some(i)
+    }).collect();
+    RoadPlan { net, lanes, tracks, notes, unmarked }
 }
 
 /// A street's carriageway width measured on the LiDAR surface: across its axis every 10 m, the
@@ -553,6 +558,30 @@ mod tests {
         assert_eq!((p.lanes[0].0, p.lanes[0].1, p.lanes[0].2), (2, 2, Source::Tags));
         assert!(p.net.streets[0].median > 0.0);
         assert!((p.net.streets[0].width - 4.0 * LANE).abs() < 1e-9);
+    }
+
+    #[test]
+    fn mapped_crossings_and_signals_are_independent_of_paths() {
+        let mut e = ev(vec![
+            way(1, &[("highway", "primary")], &[(-120.0, 0.0), (0.0, 0.0), (180.0, 0.0)], &[1, 2, 3]),
+            way(2, &[("highway", "secondary"), ("lane_markings", "no")], &[(0.0, 0.0), (0.0, 150.0)], &[2, 4]),
+            way(3, &[("highway", "footway"), ("footway", "crossing")], &[(100.0, -6.0), (100.0, 6.0)], &[5, 6]),
+        ]);
+        for (x, kind, markings) in [(0.0, "traffic_signals", ""), (12.0, "crossing", "zebra"), (60.0, "crossing", "no"), (100.0, "crossing", "zebra")] {
+            e.osm.points.push(super::super::osm::Point { at: (0.0, x / 111_320.0), tags: tags(&[("highway", kind), ("crossing:markings", markings)]), ..Default::default() });
+        }
+        let mut opt = Options { paths: false, crossings: true, ..Default::default() };
+        let roads = plan(&e, &opt);
+        let j = super::super::junctions::plan(&e, &opt, &roads);
+        assert_eq!(roads.unmarked.len(), 1);
+        assert_eq!(j.approaches.len(), 1);
+        assert_eq!(j.crossings.len(), 1);
+        assert_eq!(j.crossing_count(), 2);
+        assert_eq!(j.lights.len(), 1);
+        opt.crossings = false;
+        let off = super::super::junctions::plan(&e, &opt, &roads);
+        assert_eq!(off.crossing_count(), 0);
+        assert_eq!(j.lights, off.lights);
     }
 
     #[test]

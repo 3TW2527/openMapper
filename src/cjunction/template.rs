@@ -105,6 +105,37 @@ fn snap_round(mut out: Vec<f64>, fixed: &[bool], axis: f64) -> Vec<f64> {
     out
 }
 
+/// Extra layouts for clustered arms. Spread each close pair symmetrically while
+/// keeping the cyclic order, including the pair straddling north.
+pub fn spread(headings: &[f64], gap: f64) -> Option<Vec<f64>> {
+    let n = headings.len();
+    if n < 3 || n as f64 * gap > 360.0 {
+        return None;
+    }
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_by(|&a, &b| headings[a].total_cmp(&headings[b]));
+    let mut h = headings.to_vec();
+    for _ in 0..64 {
+        let mut done = true;
+        for i in 0..n {
+            let (a, b) = (order[i], order[(i + 1) % n]);
+            let space = h[b] - h[a] + if i + 1 == n { 360.0 } else { 0.0 };
+            if space < gap - 1e-5 {
+                h[a] -= (gap - space) * 0.5;
+                h[b] += (gap - space) * 0.5;
+                done = false;
+            }
+        }
+        if done {
+            if h.iter().zip(headings).any(|(a, b)| (a - b).abs() > MOST_TURN) {
+                return None;
+            }
+            return Some(h.into_iter().map(roads::norm_deg).collect());
+        }
+    }
+    None
+}
+
 /// The kerb's radius round a corner for roads of these half widths (m): a lane or so for a
 /// narrow street, more for wide roads that buses and lorries turn from.
 pub fn corner_radius(half_a: f64, half_b: f64) -> f64 {
@@ -368,6 +399,13 @@ mod tests {
         // (in on the left looking out, as the road has it; 2.5 m apart edge to edge)
         assert!(i.x < 0.0 && o.x > 0.0);
         assert!(((o.x - o.width / 2.0) - (i.x + i.width / 2.0) - 2.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clustered_arms_keep_their_identity_across_north() {
+        let h = spread(&[5.0, 90.0, 180.0, 270.0, 355.0], 40.0).unwrap();
+        assert!(close(&h, &[20.0, 90.0, 180.0, 270.0, 340.0]));
+        assert!(spread(&[0.0, 1.0, 2.0, 180.0], 40.0).is_none());
     }
 
     #[test]

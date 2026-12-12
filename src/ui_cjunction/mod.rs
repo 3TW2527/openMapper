@@ -197,6 +197,9 @@ enum Template {
     Tee,
     Wye,
     Five,
+    Six,
+    Eight,
+    Staggered,
     TurnLanes,
     Slips,
     MainRoad,
@@ -204,7 +207,7 @@ enum Template {
 }
 
 impl Template {
-    const ALL: [Template; 8] = [Template::Cross, Template::Tee, Template::Wye, Template::Five, Template::TurnLanes, Template::Slips, Template::MainRoad, Template::Lights];
+    const ALL: [Template; 11] = [Template::Cross, Template::Tee, Template::Wye, Template::Five, Template::Six, Template::Eight, Template::Staggered, Template::TurnLanes, Template::Slips, Template::MainRoad, Template::Lights];
 
     fn label(self) -> (&'static str, &'static str) {
         match self {
@@ -212,6 +215,9 @@ impl Template {
             Template::Tee => (tr("T junction", "Т-образный"), tr("A road ending at another that runs on", "Дорога, упирающаяся в другую, идущую дальше")),
             Template::Wye => (tr("Y junction", "Y-образный"), tr("Three arms, two of them at a sharp angle", "Три въезда, два под острым углом")),
             Template::Five => (tr("Five arms", "Пять въездов"), tr("Five arms at uneven angles", "Пять въездов под неравными углами")),
+            Template::Six => (tr("Six arms", "Шесть въездов"), tr("Three roads crossing at 60°", "Три дороги под углом 60°")),
+            Template::Eight => (tr("Eight arms", "Восемь въездов"), tr("Four roads crossing at 45°", "Четыре дороги под углом 45°")),
+            Template::Staggered => (tr("Staggered junction", "Смещённый перекрёсток"), tr("Two side streets offset by eight metres", "Боковые улицы смещены на восемь метров")),
             Template::TurnLanes => (tr("Crossroads with turn lanes", "Перекрёсток с полосами поворота"), tr("Every arm widens to a lane of its own for turning across, with a splitter island", "Каждый въезд расширяется до отдельной полосы поворота через встречку, с направляющим островком")),
             Template::Slips => (tr("Crossroads with slip lanes", "Перекрёсток со съездами"), tr("Every corner has a slip lane cut off by an island, with a crossing over it", "На каждом углу съезд, отделённый островком, с переходом через него")),
             Template::MainRoad => (tr("T junction on a main road", "Т-образный на главной дороге"), tr("The road running through goes first; the side road gives way", "Сквозная дорога едет первой; второстепенная уступает")),
@@ -223,6 +229,8 @@ impl Template {
         let hs: &[f64] = match self {
             Template::Tee | Template::MainRoad => &[0.0, 90.0, 270.0],
             Template::Wye => &[0.0, 140.0, 220.0],
+            Template::Six => &[0.0, 60.0, 120.0, 180.0, 240.0, 300.0],
+            Template::Eight => &[0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0],
             Template::Five => &[0.0, 65.0, 140.0, 215.0, 290.0],
             _ => &[0.0, 90.0, 180.0, 270.0],
         };
@@ -239,6 +247,10 @@ impl Template {
             j.major = j.arms.iter().filter(|a| a.heading == 90.0 || a.heading == 270.0).map(|a| a.id).collect();
         }
         match self {
+            Template::Staggered => {
+                j.arms[0].shift = 4.0;
+                j.arms[2].shift = 4.0;
+            }
             Template::TurnLanes => {
                 for k in 0..j.arms.len() {
                     let id = j.arms[k].id;
@@ -502,12 +514,15 @@ impl ComplexJunctions {
         let d = match start {
             Start::At(at) => {
                 let mut d = Draft::gather(doc, roots, assets, at, road);
-                // (OPENMAPPER_CJ_TEMPLATE=cross|tee|wye|five|turn|slips: a check starts from a template)
+                // (OPENMAPPER_CJ_TEMPLATE=cross|tee|wye|five|six|eight|staggered|turn|slips: a check starts from a template)
                 if let Ok(t) = std::env::var("OPENMAPPER_CJ_TEMPLATE") {
                     let t = match t.as_str() {
                         "tee" => Template::Tee,
                         "wye" => Template::Wye,
                         "five" => Template::Five,
+                        "six" => Template::Six,
+                        "eight" => Template::Eight,
+                        "staggered" => Template::Staggered,
                         "turn" => Template::TurnLanes,
                         "slips" => Template::Slips,
                         "main" => Template::MainRoad,

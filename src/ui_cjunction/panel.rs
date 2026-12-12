@@ -300,6 +300,7 @@ fn arm(cj: &mut ComplexJunctions, ui: &mut egui::Ui, a: u32, plan: &Plan, lib: &
     let Some(d) = cj.draft.as_mut() else { return };
     let Some(i) = d.junction.arm_at(a) else { return };
     let arm = &mut d.junction.arms[i];
+    ui.small(tr("Drag the square at the road end to move the connection without turning it. Drag the circle to turn.", "Тяните квадрат на конце дороги, чтобы переместить подключение без поворота. Для поворота тяните круг."));
     Grid::new("cj arm").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         ui.label(tr("Way out", "Направление")).on_hover_text(tr("The way the arm leaves the junction, in degrees clockwise from north", "Направление, в котором въезд выходит из перекрёстка, в градусах по часовой от севера"));
         ui.horizontal(|ui| {

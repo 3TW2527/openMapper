@@ -6,6 +6,12 @@ version from this file.
 
 ## Unreleased
 
+### Added
+- Move a road connection in the junction editor by dragging its square handle. The road keeps
+  its heading. New templates cover staggered junctions and junctions with six or eight arms.
+- OpenStreetMap generation uses mapped signals and pedestrian crossings, including zebra
+  markings between junctions. It tries additional layouts for tightly grouped roads.
+
 ### Fixed
 - **A corner's mitre is no longer cut short at 4**: the skew openMapper puts on two splines that
   meet is the tangent of half the turn, and it stopped at 4 - a joint of about 152°. Turning a

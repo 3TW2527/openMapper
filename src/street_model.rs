@@ -663,16 +663,16 @@ impl Network {
 }
 
 /// The box a line lies in: (lowest corner, highest).
-fn bbox(line: &[DVec2]) -> (DVec2, DVec2) {
+pub(crate) fn bbox(line: &[DVec2]) -> (DVec2, DVec2) {
     line.iter().fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
 }
 
 /// Whether `p` lies farther than `r` outside the box: then every point of the line in it does.
-fn beyond(p: DVec2, b: (DVec2, DVec2), r: f64) -> bool {
+pub(crate) fn beyond(p: DVec2, b: (DVec2, DVec2), r: f64) -> bool {
     p.x < b.0.x - r || p.y < b.0.y - r || p.x > b.1.x + r || p.y > b.1.y + r
 }
 
-fn polyline_dist(p: DVec2, line: &[DVec2]) -> (f64, usize, f64) {
+pub(crate) fn polyline_dist(p: DVec2, line: &[DVec2]) -> (f64, usize, f64) {
     // (distance, segment, signed side: + right of the line's direction)
     let mut best = (f64::MAX, 0, 0.0);
     for (i, w) in line.windows(2).enumerate() {
@@ -2401,6 +2401,10 @@ pub fn road_spec(s: &Street, asphalt: &std::path::Path, paving: &std::path::Path
     let offset = spec.centerline();
     let line = |x: f32, style: MarkStyle| Marking { x, style, color: WHITE, ..Default::default() };
     let mut m = Vec::new();
+    if s.class == 0 || (s.class == 1 && (s.oneway || fwd + back >= 3)) {
+        m.push(line(-rw / 2.0 + 0.2, MarkStyle::Solid));
+        m.push(line(rw / 2.0 - 0.2, MarkStyle::Solid));
+    }
     if s.class < 2 {
         if fwd > 0 && back > 0 {
             let mid = spec.median_width();

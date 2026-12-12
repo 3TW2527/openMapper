@@ -57,12 +57,24 @@ small; otherwise a model is **made**: the footprint extruded to its height with 
 (flat for blocks and industry, gabled / hipped for houses), walls textured by use and storey height.
 Made models are kept in the content folder and shared by identical footprints.
 
-## Junctions: crossings
+## Junctions and road markings
 
-The generator puts no traffic lights: a junction's lights are set up by hand.
+The generator tries the standard angles first. If the approaches cannot fit, it tries the
+mapped headings and layouts with minimum gaps of 45°, 35° and 25°. Each road can meet the
+junction at its own offset. In the junction editor, select an arm and drag the square on
+its end to move the connection while keeping its heading. Drag the circle to rotate it.
+The **New** menu includes staggered, six-arm and eight-arm layouts.
 
-Crossings (`highway=crossing` nodes that are not `unmarked`/`no`, and footways crossing a road)
-within 32 m of a junction give a zebra on the arm they lie across.
+A `highway=traffic_signals` node within 18 m of a junction requests signal control unless
+it marks a pedestrian crossing. Signals and mini roundabouts work independently of the
+**Zebra crossings** option. Streets whose source ways all specify `lane_markings=no`
+keep their road surface free of lane lines.
+
+With crossings enabled, the generator matches crossing nodes and crossing ways to nearby
+roads. Within 32 m of a junction the crossing belongs to one approach. Elsewhere a mapped
+crossing gets a 3.5 m strip of road with zebra markings, following the fitted curves.
+This strip adds paint only. It preserves the road's existing paths. Explicitly unmarked
+crossings and `crossing:markings=no` suppress nearby inferred markings.
 
 ## Street furniture and street trees
 

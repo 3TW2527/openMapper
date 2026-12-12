@@ -62,7 +62,7 @@ impl View {
 pub(crate) enum Grip {
     /// An arm's end: its way out and its length.
     ArmEnd(u32),
-    /// An arm moved sideways off the centre.
+    /// Move the connection in the plan while keeping the road heading.
     ArmShift(u32),
     /// Where the stop line's layout ends, and where the taper ends.
     Hold(u32),
@@ -156,7 +156,7 @@ fn handles(cj: &ComplexJunctions, plan: &Plan) -> Vec<Handle> {
             _ => {}
         }
         if picked_arm(&cj.sel, a.id) {
-            out.push(Handle { grip: Grip::ArmShift(a.id), at: a.at((ap.gate_t + ap.reach) / 2.0, 0.0), shape: Shape2::Square });
+            out.push(Handle { grip: Grip::ArmShift(a.id), at: a.at(ap.reach, ap.mouth_kerb.0 * 0.75), shape: Shape2::Square });
             out.push(Handle { grip: Grip::Hold(a.id), at: a.at(ap.zone, ap.gate_kerb.1 + 1.2), shape: Shape2::Diamond });
             if ap.taper > 0.0 {
                 out.push(Handle { grip: Grip::Taper(a.id), at: a.at(ap.zone + ap.taper, ap.mouth_kerb.1 + 1.2), shape: Shape2::Diamond });
@@ -719,7 +719,7 @@ fn drag_text(cj: &ComplexJunctions) -> Option<String> {
             let a = arm(a)?;
             format!("{} {:.1}°   {} {}", tr("way out", "направление"), a.heading, tr("length", "длина"), a.length.map(|l| format!("{l:.1} m")).unwrap_or_default())
         }
-        Grip::ArmShift(a) => format!("{} {:.2} m", tr("off the centre", "смещение"), arm(a)?.shift),
+        Grip::ArmShift(a) => format!("{} {:.2} m · {} {:.2} m", tr("Off the centre", "Смещение"), arm(a)?.shift, tr("Length", "Длина"), arm(a)?.length.unwrap_or_default()),
         Grip::Hold(a) => format!("{} {:.1} m", tr("lanes hold for", "полосы держатся"), arm(a)?.hold.unwrap_or(0.0)),
         Grip::Taper(a) => format!("{} {:.1} m", tr("taper", "переход ширины"), arm(a)?.taper.unwrap_or(0.0)),
         Grip::LaneMove(a, l) | Grip::LaneWidth(a, l) => {
@@ -934,7 +934,8 @@ fn apply(cj: &mut ComplexJunctions, dr: &Drag, snap: bool) {
         Grip::ArmShift(a) => {
             let Some(i) = arm_i(j, a) else { return };
             let arm = &mut j.arms[i];
-            arm.shift = step(arm.shift + v.dot(arm.right_v()), 0.25);
+            arm.shift = step(arm.shift + v.dot(arm.right_v()), 0.25).clamp(-40.0, 40.0);
+            arm.length = Some(step(plan.arms[i].reach + v.dot(arm.dir()), 0.25).clamp(1.0, 300.0));
         }
         Grip::Hold(a) => {
             let Some(i) = arm_i(j, a) else { return };
@@ -1134,4 +1135,23 @@ pub(crate) fn icon_fit(ui: &mut egui::Ui, rect: Rect) -> bool {
 #[cfg(test)]
 pub(crate) fn lane_t_for_tests(ap: &crate::cjunction::geom::ArmPlan) -> f64 {
     lane_t(ap)
+}
+
+#[test]
+fn moving_a_connection_preserves_the_heading_and_other_arms() {
+    let j = crate::cjunction::Junction::even(6, 0.0, "road.sli", &Default::default());
+    let plan = j.plan();
+    let a = &j.arms[1];
+    let from = a.at(plan.arms[1].reach, 0.0);
+    let to = from + a.right_v() * 2.0 + a.dir() * 8.0;
+    let start = Draft { junction: j.clone(), ..Default::default() };
+    let drag = Drag { grip: Grip::ArmShift(a.id), start, plan, from, to, from_screen: Pos2::ZERO, moved: true, click: None };
+    let mut cj = ComplexJunctions::default();
+    apply(&mut cj, &drag, false);
+    let changed = cj.draft.unwrap().junction;
+    let b = &changed.arms[1];
+    assert_eq!(a.heading, b.heading);
+    assert!(b.at(changed.plan().arms[1].reach, 0.0).distance(to) < 1e-6);
+    assert_eq!(j.arms[0], changed.arms[0]);
+    assert_eq!(j.arms[2..], changed.arms[2..]);
 }

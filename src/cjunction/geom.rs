@@ -49,7 +49,12 @@ pub struct Corner {
 impl Corner {
     /// The footway's width and the kerb's height `k` points along.
     pub fn at(&self, k: usize) -> (f64, f64) {
-        let f = if self.kerb.len() > 1 { k as f64 / (self.kerb.len() - 1) as f64 } else { 0.0 };
+        let (a, b) = self.bend;
+        let f = if b > a {
+            ((self.along[k] - self.along[a]) / (self.along[b] - self.along[a]).max(1e-8)).clamp(0.0, 1.0)
+        } else {
+            self.along[k] / self.along.last().copied().unwrap_or(0.0).max(1e-8)
+        };
         (self.walk.0 + (self.walk.1 - self.walk.0) * f, self.kerb_h.0 + (self.kerb_h.1 - self.kerb_h.0) * f)
     }
 
@@ -286,7 +291,19 @@ pub fn offset_left(pts: &[DVec2], w: impl Fn(usize) -> f64) -> Vec<DVec2> {
     };
     let mut out: Vec<DVec2> = (0..n)
         .map(|k| {
-            let nrm = if k == 0 { seg_n(0) } else if k == n - 1 { seg_n(n - 2) } else { (seg_n(k - 1) + seg_n(k)).normalize_or(seg_n(k)) };
+            // Intersection of the two parallel offsets. Limit the mitre at hairpins.
+            let nrm = if k == 0 {
+                seg_n(0)
+            } else if k == n - 1 {
+                seg_n(n - 2)
+            } else {
+                let next = seg_n(k);
+                let bisector = (seg_n(k - 1) + next).normalize_or(next);
+                // Smooth arcs are sampled at <= 6 degrees. Their bisector is
+                // the radial normal and needs no mitre correction.
+                let cos = bisector.dot(next);
+                if cos >= 3.01_f64.to_radians().cos() { bisector } else { bisector / cos.max(0.5) }
+            };
             pts[k] + nrm * w(k)
         })
         .collect();
@@ -675,16 +692,6 @@ impl Junction {
                 None => (a.profile.walk_right.max(0.0), bb.profile.walk_left.max(0.0)),
             };
             let m = kerb.len();
-            let walk_at = |q: usize| {
-                if q <= bend_start {
-                    wa
-                } else if q >= bend_end {
-                    wb
-                } else {
-                    wa + (wb - wa) * (q - bend_start) as f64 / (bend_end - bend_start).max(1) as f64
-                }
-            };
-            let outer = offset_left(&kerb, walk_at);
             let mut along = Vec::with_capacity(m);
             let mut s = 0.0;
             for (i, p) in kerb.iter().enumerate() {
@@ -694,7 +701,13 @@ impl Junction {
                 along.push(s);
             }
             let kerb_h = a.corner_kerb.map(|h| (h, h)).unwrap_or((a.profile.kerb, bb.profile.kerb));
-            plan.corners.push(Corner { kerb, outer, along, walk: (wa, wb), kerb_h, ta: b.ta, tb: b.tb, bend: (bend_start, bend_end), ctrl: b.ctrl, mid: b.mid });
+            let mut corner = Corner { kerb, outer: Vec::new(), along, walk: (wa, wb), kerb_h, ta: b.ta, tb: b.tb, bend: (bend_start, bend_end), ctrl: b.ctrl, mid: b.mid };
+            let mut outer = offset_left(&corner.kerb, |q| corner.at(q).0);
+            // The seams belong to the road profiles even when the taper ends on a bend.
+            outer[0] = corner.kerb[0] + a.right_v() * wa;
+            outer[m - 1] = corner.kerb[m - 1] - bb.right_v() * wb;
+            corner.outer = outer;
+            plan.corners.push(corner);
         }
         // the roadway: across each arm's end, then its corner round to the next
         for (k, arm) in self.arms.iter().enumerate() {
@@ -1287,8 +1300,8 @@ mod tests {
     }
 
     #[test]
-    fn uneven_three_and_five_arm_junctions_close_and_keep_their_kerbs_off_the_roadway() {
-        for hs in [vec![10.0, 95.0, 260.0], vec![0.0, 47.0, 133.0, 200.0, 290.0], vec![30.0, 150.0, 270.0], vec![0.0, 90.0, 270.0]] {
+    fn uneven_junctions_through_eight_arms_close_and_keep_their_kerbs_off_the_roadway() {
+        for hs in [vec![10.0, 95.0, 260.0], vec![0.0, 47.0, 133.0, 200.0, 290.0], vec![30.0, 150.0, 270.0], vec![0.0, 52.0, 119.0, 177.0, 235.0, 300.0], vec![0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0], vec![0.0, 90.0, 270.0]] {
             let mut j = junction(&hs);
             // (a wider road, a narrow lane, a big and a small corner)
             j.arms[0].profile = Profile { left: -6.5, right: 6.5, walk_left: 4.0, walk_right: 4.0, ..Profile::default() };

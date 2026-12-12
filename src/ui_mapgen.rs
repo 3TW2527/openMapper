@@ -202,7 +202,7 @@ impl MapgenUi {
                             });
                         }
                         ui.checkbox(&mut o.paths, tr("Footpaths and cycleways", "Пешеходные и велодорожки"));
-                        ui.checkbox(&mut o.crossings, tr("Zebra crossings at junctions", "Пешеходные переходы на перекрёстках"));
+                        ui.checkbox(&mut o.crossings, tr("Zebra crossings", "Пешеходные переходы"));
                         ui.checkbox(&mut o.tracks, tr("Railways and tram tracks", "Железные дороги и трамвайные пути")).on_hover_text(tr("Laid as single splines, without switches or junctions: a start to finish by hand", "Кладутся отдельными сплайнами, без стрелок и узлов: заготовка для ручной доводки"));
                     });
                 });
@@ -371,7 +371,7 @@ fn plan_table(ui: &mut egui::Ui, plan: &Plan) {
     let made = plan.buildings.iter().filter(|b| b.model.is_none()).count();
     let mut rows: Vec<(&str, String)> = vec![
         (tr("Roads", "Дороги"), format!("{streets} ({divided} {})", tr("divided", "с разделителем"))),
-        (tr("Crossings", "Переходы"), plan.junctions.crossings.len().to_string()),
+        (tr("Crossings", "Переходы"), plan.junctions.crossing_count().to_string()),
         (tr("Buildings", "Здания"), format!("{} ({made} {})", plan.buildings.len(), tr("made", "строится"))),
         (tr("Trees", "Деревья"), plan.trees.len().to_string()),
     ];

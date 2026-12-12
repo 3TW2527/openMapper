@@ -511,6 +511,8 @@ fn snap_end(doc: &mut Document, end: (TileKey, i64, bool), to: DVec2, z: f64, in
 fn object_rel(doc: &Document, j: &Junction, asphalt: Option<&std::path::Path>) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    // Include the mesh revision so regenerating a map picks up new footway geometry.
+    "kerb-offset-v2".hash(&mut h);
     serde_json::to_string(j).unwrap_or_default().hash(&mut h);
     asphalt.map(|p| p.display().to_string()).hash(&mut h);
     let name = format!("cj_{:012x}", h.finish() & 0xffff_ffff_ffff);
@@ -870,6 +872,47 @@ mod tests {
         let k = tile_of(from);
         let org = tile_origin(k);
         doc.tiles.get_mut(&k).unwrap().tile.splines.push(MapSpline { file: file.into(), id, pos: [from.x - org.x, from.y - org.y, 0.0], heading: s.heading, length: s.length, ..Default::default() });
+    }
+
+    #[test]
+    fn generated_six_arm_junction_reopens_with_one_crossing_and_a_midblock_zebra() {
+        let (mut assets, roots, _, dir) = fixture("six-way");
+        let mut doc = crate::selection::tests::flat_map(1);
+        doc.dir = roots.content.join("maps").join("Six");
+        let c = DVec2::splat(150.0);
+        let mut net = crate::street_model::Network::default();
+        net.nodes.push(c);
+        for i in 0..6 {
+            let p = c + roads::dir(i as f64 * 60.0) * 115.0;
+            net.nodes.push(p);
+            net.streets.push(crate::street_model::Street {
+                ways: vec![], name: String::new(), class: 1, oneway: false, median: 0.0,
+                width: 7.0, sidewalk: [Some(2.0), Some(2.5)], axis: vec![c, p],
+                ends: [0, i + 1], link: false, lanes: Some((1, 1)), ring: false,
+            });
+        }
+        let types = crate::editor::StreetTypes {
+            templates: Some(roots.clone()),
+            make: Some((dir.join("asph.png"), dir.join("side.png"))),
+            approaches: [(1, false)].into(),
+            midblock: [(0, vec![c + DVec2::Y * 80.0])].into(),
+            ..Default::default()
+        };
+        let mut ed = Editor::default();
+        ed.content_dir = Some(roots.content.clone());
+        ed.open(doc);
+        let report = ed.build_streets(&mut assets, &net, &types);
+        assert_eq!(report.templates, 1, "{:?} {:?}", report.not_templates, report.skipped);
+        let doc = ed.doc.as_ref().unwrap();
+        let k = tile_of(c);
+        let tile = &doc.tiles[&k].tile;
+        let j = Draft::open(doc, &roots, k, tile.objects[0].id).unwrap();
+        assert_eq!(j.junction.arms.len(), 6);
+        assert!(j.links.iter().all(Option::is_some));
+        assert_eq!(j.junction.arms.iter().filter(|a| a.crosswalk).count(), 1);
+        let paint: f64 = tile.splines.iter().filter(|s| !s.deleted && s.file.contains("_zebra")).map(|s| s.length).sum();
+        assert!((paint - 3.5).abs() < 0.01, "{paint}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -205,8 +205,8 @@ impl Plan {
             self.stops.len(),
             tr("stops", "остановок"),
         );
-        if !self.junctions.crossings.is_empty() {
-            s += &format!(", {} {}", self.junctions.crossings.len(), tr("crossings", "переходов"));
+        if self.junctions.crossing_count() > 0 {
+            s += &format!(", {} {}", self.junctions.crossing_count(), tr("crossings", "переходов"));
         }
         for k in furniture::Prop::ALL {
             let n = self.props.iter().filter(|p| p.kind == k).count();
@@ -259,7 +259,7 @@ pub fn interpret(ev: &Evidence, opt: &Options, cat: &catalogue::Catalogue, progr
     if progress.cancelled() {
         return plan;
     }
-    if let Some(r) = plan.roads.as_ref().filter(|_| opt.crossings) {
+    if let Some(r) = plan.roads.as_ref() {
         progress.set(780, crate::i18n::tr("Crossings", "Переходы"));
         plan.junctions = junctions::plan(ev, opt, r);
     }
