@@ -6000,3 +6000,7 @@ Service	Servis
 Yards, car parks' ways in, depots	Halaman, jalan masuk tempat letak kereta, depoh
 Railways and tram tracks	Landasan kereta api dan landasan trem
 Laid as single splines, without switches or junctions: a start to finish by hand	Dipasang sebagai spline tunggal, tanpa suis atau persimpangan: permulaan untuk disiapkan dengan tangan
+Connect these two paths	Sambungkan dua laluan ini
+Select one path, then the other with Shift+click	Pilih satu laluan, kemudian yang lain dengan Shift+klik
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Spline baharu diletakkan antara satu laluan bebas setiap satu, supaya laluan itu bertemu. Spline itu sendiri tidak disambungkan. Ini bukan J
+These two have no path	Dua ini tiada laluan

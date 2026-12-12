@@ -5993,3 +5993,7 @@ Service	服務道路
 Yards, car parks' ways in, depots	院落、停車場入口、車廠
 Railways and tram tracks	鐵路與電車軌道
 Laid as single splines, without switches or junctions: a start to finish by hand	以單獨的雲形線鋪設，沒有道岔或交會：供手動完成的起點
+Connect these two paths	接上這兩條路徑
+Select one path, then the other with Shift+click	請先選取一條路徑，再按 Shift+點擊另一條
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	兩個空着的末端之間會加一段新 Spline，讓兩邊的路徑接上。兩邊的 Spline 不會連在一起。這不是 J
+These two have no path	這兩條沒有路徑

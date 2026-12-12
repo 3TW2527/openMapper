@@ -6000,3 +6000,7 @@ Service	Serbisyo
 Yards, car parks' ways in, depots	Mga bakuran, pasukan ng paradahan, depot
 Railways and tram tracks	Mga riles ng tren at tram
 Laid as single splines, without switches or junctions: a start to finish by hand	Inilalatag bilang hiwalay na spline, walang switch o junction: simula na tatapusin nang mano-mano
+Connect these two paths	Ikonekta ang dalawang landas na ito
+Select one path, then the other with Shift+click	Pumili ng isang landas, tapos ang isa pa gamit ang Shift+click
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	May bagong spline na inilalagay sa pagitan ng isang malayang landas ng bawat isa, para magtagpo ang mga landas. Ang mga spline mismo ay hindi ikinokonekta. Hindi ito J
+These two have no path	Walang landas ang dalawang ito

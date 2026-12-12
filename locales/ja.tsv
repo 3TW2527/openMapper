@@ -6000,3 +6000,7 @@ Service	サービス道路
 Yards, car parks' ways in, depots	中庭、駐車場への進入路、車庫
 Railways and tram tracks	鉄道と路面電車の線路
 Laid as single splines, without switches or junctions: a start to finish by hand	分岐や交差なしの単独スプラインとして敷きます: 手で仕上げるための下地
+Connect these two paths	この二つの経路を接続
+Select one path, then the other with Shift+click	経路を一つ選び、Shift+クリックでもう一つ
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	それぞれの空いている経路の間に新しいスプラインが置かれ、経路がつながります。スプライン自体は接続されません。これは J ではありません
+These two have no path	この二つには経路がありません

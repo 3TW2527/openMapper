@@ -6000,3 +6000,7 @@ Service	Szervizutak
 Yards, car parks' ways in, depots	Udvarok, parkolók behajtói, telephelyek
 Railways and tram tracks	Vasutak és villamosvágányok
 Laid as single splines, without switches or junctions: a start to finish by hand	Különálló spline-okként kerülnek le, váltók és csomópontok nélkül: kiindulás a kézi befejezéshez
+Connect these two paths	E két út összekötése
+Select one path, then the other with Shift+click	Válasszon egy utat, majd a másikat Shift+kattintással
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Mindkettő egy szabad útja közé új spline kerül, hogy az utak találkozzanak. Maguk a spline-ok nem kapcsolódnak. Ez nem a J
+These two have no path	Ennek a kettőnek nincs útja

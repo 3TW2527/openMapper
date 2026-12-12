@@ -6000,3 +6000,7 @@ Service	Serwisowe
 Yards, car parks' ways in, depots	Podwórza, wjazdy na parkingi, zajezdnie
 Railways and tram tracks	Linie kolejowe i tory tramwajowe
 Laid as single splines, without switches or junctions: a start to finish by hand	Kładzione jako pojedyncze splajny, bez rozjazdów i skrzyżowań: początek do dokończenia ręcznie
+Connect these two paths	Połącz te dwie ścieżki
+Select one path, then the other with Shift+click	Wybierz jedną ścieżkę, potem drugą ze Shift+klik
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Między wolną ścieżką każdej kładziony jest nowy splin, aby ścieżki się spotkały. Same spliny nie są łączone. To nie jest J
+These two have no path	Te dwie nie mają ścieżki

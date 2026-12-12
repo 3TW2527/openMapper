@@ -6000,3 +6000,7 @@ Service	De servicio
 Yards, car parks' ways in, depots	Patios, entradas de aparcamientos, cocheras
 Railways and tram tracks	Ferrocarriles y vías de tranvía
 Laid as single splines, without switches or junctions: a start to finish by hand	Se colocan como splines sueltos, sin desvíos ni cruces: un punto de partida para terminar a mano
+Connect these two paths	Conectar estos dos caminos
+Select one path, then the other with Shift+click	Seleccione un camino y luego el otro con Mayús+clic
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Se tiende un spline nuevo entre un camino libre de cada uno, para que los caminos se encuentren. Los splines no quedan enlazados. Esto no es J
+These two have no path	Estos dos no tienen camino

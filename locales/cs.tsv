@@ -6000,3 +6000,7 @@ Service	Účelové
 Yards, car parks' ways in, depots	Dvory, vjezdy na parkoviště, depa
 Railways and tram tracks	Železnice a tramvajové koleje
 Laid as single splines, without switches or junctions: a start to finish by hand	Pokládají se jako samostatné spliny, bez výhybek a křižovatek: základ k dokončení ručně
+Connect these two paths	Spojit tyto dvě cesty
+Select one path, then the other with Shift+click	Vyberte jednu cestu a pak druhou se Shift+klikem
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Mezi volnou cestu každého se položí nový splin, aby se cesty setkaly. Samotné spliny se nespojí. Toto není J
+These two have no path	Tyto dvě nemají cestu

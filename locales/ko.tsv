@@ -6000,3 +6000,7 @@ Service	서비스 도로
 Yards, car parks' ways in, depots	마당, 주차장 진입로, 차고지
 Railways and tram tracks	철도와 트램 선로
 Laid as single splines, without switches or junctions: a start to finish by hand	분기기나 교차 없이 단일 스플라인으로 깔립니다: 손으로 마무리할 출발점
+Connect these two paths	이 두 경로를 연결
+Select one path, then the other with Shift+click	경로 하나를 고른 뒤 Shift+클릭으로 다른 하나
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	각각의 빈 경로 사이에 새 스플라인이 놓여 경로가 만납니다. 스플라인 자체는 연결되지 않습니다. 이것은 J가 아닙니다
+These two have no path	이 둘에는 경로가 없습니다

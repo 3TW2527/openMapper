@@ -5998,3 +5998,7 @@ Service	De service
 Yards, car parks' ways in, depots	Cours, entrées de parkings, dépôts
 Railways and tram tracks	Voies ferrées et voies de tram
 Laid as single splines, without switches or junctions: a start to finish by hand	Posées comme des splines isolées, sans aiguillages ni jonctions : un début à finir à la main
+Connect these two paths	Relier ces deux chemins
+Select one path, then the other with Shift+click	Sélectionnez un chemin, puis l'autre avec Maj+clic
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Un nouveau spline est posé entre un chemin libre de chacun, pour que les chemins se rejoignent. Les splines eux-mêmes ne sont pas reliés. Ce n'est pas J
+These two have no path	Ces deux-là n'ont pas de chemin

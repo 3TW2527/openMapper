@@ -6001,3 +6001,7 @@ Service	Dienstwegen
 Yards, car parks' ways in, depots	Binnenplaatsen, inritten van parkeerterreinen, remises
 Railways and tram tracks	Spoorwegen en tramsporen
 Laid as single splines, without switches or junctions: a start to finish by hand	Gelegd als losse splines, zonder wissels of kruisingen: een begin om met de hand af te maken
+Connect these two paths	Deze twee paden verbinden
+Select one path, then the other with Shift+click	Selecteer één pad en dan het andere met Shift+klik
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Er wordt een nieuwe spline gelegd tussen een vrij pad van elk, zodat de paden samenkomen. De splines zelf worden niet verbonden. Dit is niet J
+These two have no path	Deze twee hebben geen pad

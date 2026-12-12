@@ -5998,3 +5998,7 @@ Service	Службові
 Yards, car parks' ways in, depots	Двори, в'їзди на парковки, депо
 Railways and tram tracks	Залізниці та трамвайні колії
 Laid as single splines, without switches or junctions: a start to finish by hand	Кладуться окремими сплайнами, без стрілок і розв'язок: основа, щоб довести вручну
+Connect these two paths	З'єднати ці два шляхи
+Select one path, then the other with Shift+click	Виберіть один шлях, потім інший із Shift+клацанням
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Між вільним шляхом кожного кладеться новий сплайн, щоб шляхи зійшлися. Самі сплайни не з'єднуються. Це не J
+These two have no path	У цих двох немає шляху

@@ -5998,3 +5998,7 @@ Service	Erschließungswege
 Yards, car parks' ways in, depots	Höfe, Parkplatzzufahrten, Betriebshöfe
 Railways and tram tracks	Eisenbahn- und Straßenbahngleise
 Laid as single splines, without switches or junctions: a start to finish by hand	Als einzelne Splines gelegt, ohne Weichen und Kreuzungen: ein Anfang, den man von Hand fertigstellt
+Connect these two paths	Diese zwei Pfade verbinden
+Select one path, then the other with Shift+click	Wähle einen Pfad, dann den anderen mit Umschalt+Klick
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Zwischen einen freien Pfad jedes der beiden wird ein neuer Spline gelegt, sodass die Pfade zusammentreffen. Die Splines selbst werden nicht verbunden. Das ist nicht J
+These two have no path	Diese beiden haben keinen Pfad

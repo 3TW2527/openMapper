@@ -6000,3 +6000,7 @@ Service	Servis
 Yards, car parks' ways in, depots	Avlular, otopark girişleri, garajlar
 Railways and tram tracks	Demiryolları ve tramvay hatları
 Laid as single splines, without switches or junctions: a start to finish by hand	Makas ya da kavşak olmadan tek tek spline olarak döşenir: elle tamamlanacak bir başlangıç
+Connect these two paths	Bu iki yolu bağla
+Select one path, then the other with Shift+click	Bir yol seçin, sonra diğerini Shift+tıklama ile
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Her birinin boş bir yolunun arasına yeni bir spline döşenir, yollar buluşur. Spline'ların kendisi bağlanmaz. Bu J değildir
+These two have no path	Bu ikisinin yolu yok

@@ -6000,3 +6000,7 @@ Service	Servicevägar
 Yards, car parks' ways in, depots	Gårdar, infarter till parkeringar, depåer
 Railways and tram tracks	Järnvägar och spårvägsspår
 Laid as single splines, without switches or junctions: a start to finish by hand	Läggs som enskilda splines, utan växlar eller korsningar: en början att göra klar för hand
+Connect these two paths	Koppla ihop de här två vägarna
+Select one path, then the other with Shift+click	Välj en väg och sedan den andra med Skift+klick
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	En ny spline läggs mellan en fri väg på varje, så att vägarna möts. Själva splinesen kopplas inte ihop. Det här är inte J
+These two have no path	De här två har ingen väg

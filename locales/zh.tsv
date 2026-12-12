@@ -5996,3 +5996,7 @@ Service	服务道路
 Yards, car parks' ways in, depots	院落、停车场入口、车场
 Railways and tram tracks	铁路和有轨电车轨道
 Laid as single splines, without switches or junctions: a start to finish by hand	铺设为单独的样条，没有道岔或交叉：供手动完成的起点
+Connect these two paths	接上这两条路径
+Select one path, then the other with Shift+click	请先选择一条路径，再按 Shift+点击另一条
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	两个空着的末端之间会加一段新 Spline，让两边的路径接上。两边的 Spline 不会连在一起。这不是 J
+These two have no path	这两条没有路径

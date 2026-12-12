@@ -6000,3 +6000,7 @@ Service	Қызметтік
 Yards, car parks' ways in, depots	Аулалар, тұраққа кіреберістер, депо
 Railways and tram tracks	Темір жолдар мен трамвай жолдары
 Laid as single splines, without switches or junctions: a start to finish by hand	Бағыттамаларсыз және қиылыстарсыз жеке сплайндар ретінде салынады: қолмен аяқтауға арналған негіз
+Connect these two paths	Осы екі жолды қосу
+Select one path, then the other with Shift+click	Бір жолды таңдаңыз, содан кейін екіншісін Shift+басумен
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Әрқайсысының бос жолының арасына жаңа сплайн салынады, жолдар түйіседі. Сплайндардың өзі қосылмайды. Бұл J емес
+These two have no path	Бұл екеуінің жолы жоқ

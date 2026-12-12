@@ -6000,3 +6000,7 @@ Service	Phục vụ
 Yards, car parks' ways in, depots	Sân, lối vào bãi đỗ xe, bãi xe
 Railways and tram tracks	Đường sắt và đường ray tàu điện
 Laid as single splines, without switches or junctions: a start to finish by hand	Đặt thành các spline đơn, không có ghi hay nút giao: điểm khởi đầu để hoàn thiện bằng tay
+Connect these two paths	Nối hai đường này
+Select one path, then the other with Shift+click	Chọn một đường, rồi đường kia bằng Shift+nhấp
+A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Một spline mới được đặt giữa một đường trống của mỗi bên, để các đường gặp nhau. Bản thân các spline không được nối. Đây không phải J
+These two have no path	Hai cái này không có đường
