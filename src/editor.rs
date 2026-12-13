@@ -1920,7 +1920,7 @@ fn ends_facing(doc: &Document, centre: DVec2, reach: f64) -> Vec<crate::junction
 /// A junction plate's helper points (x, forward, height, heading out) and whether it stands
 /// at a height of its own: from its model, or, for a plate made in this very build and not
 /// loaded yet, read from its file.
-fn plate_helpers(content: &std::path::Path, assets: &mut Assets, file: &str) -> Option<(bool, Vec<[f32; 4]>)> {
+pub(crate) fn plate_helpers(content: &std::path::Path, assets: &mut Assets, file: &str) -> Option<(bool, Vec<[f32; 4]>)> {
     if let Some(m) = assets.object(file) {
         return Some((m.abs_height, m.helpers.iter().map(|h| h.0).collect()));
     }

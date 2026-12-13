@@ -38,7 +38,8 @@ pub fn plan(ev: &Evidence, opt: &Options, roads: &RoadPlan) -> JunctionPlan {
     for p in &ev.osm.points {
         if p.tag("highway") == "traffic_signals" && p.tag("crossing").is_empty() && p.tag("traffic_signals") != "crossing" {
             let q = ev.world(p.at);
-            if let Some(n) = nearest(q).filter(|&n| net.nodes[n].distance(q) < 18.0) {
+            let old = roads.origins.iter().map(|&(n, p)| (n, q.distance(p))).filter(|(_, d)| *d < 18.0);
+            if let Some((n, _)) = old.chain(nearest(q).map(|n| (n, net.nodes[n].distance(q))).filter(|(_, d)| *d < 18.0)).min_by(|a, b| a.1.total_cmp(&b.1)) {
                 out.lights.insert(n);
             }
         }

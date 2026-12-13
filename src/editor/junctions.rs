@@ -494,3 +494,35 @@ impl Editor {
         self.ground_to(&roads, &|f| known.get(&f.to_lowercase()).copied().unwrap_or(0.0));
     }
 }
+
+impl Editor {
+    pub(crate) fn junction_nodes(&self) -> Vec<selection::Arm> {
+        let Some(Sel::Object(k, id)) = self.selected else { return vec![] };
+        let Some(doc) = self.doc.as_ref() else { return vec![] };
+        let Some(o) = doc.object(k, id) else { return vec![] };
+        if !is_own_junction(&o.file) && !crate::cjunction::is_creator_object(&o.file) { return vec![] }
+        let Some((abs, h)) = self.known_helpers.get(&o.file.to_lowercase()) else { return vec![] };
+        selection::arms_of(doc, &selection::helper_points(doc, k, id, *abs, h))
+    }
+
+    pub(crate) fn move_plate_node(&mut self, assets: &mut Assets, id: i64, arm: selection::Arm, delta: DVec2) -> Result<(), String> {
+        let fail = tr("Could not reconnect the junction", "Не удалось соединить дороги с перекрёстком");
+        let doc = self.doc.as_ref().ok_or(fail)?;
+        let plan = selection::carry_plans(doc, &[arm], DVec2::ZERO, 0., delta, 0., &|_| false).pop().ok_or(fail)??;
+        let original = self.selected;
+        self.history.begin(tr("Move junction node", "Перемещение узла перекрёстка"));
+        self.apply_plan(&plan);
+        if let Some((key, sid, at_end)) = self.doc.as_ref().and_then(|d| selection::free_end_at(d, arm.pos.truncate()+delta)) {
+            self.pending_arms.entry(id).or_default().push(crate::junction::Arm {key, id:sid, at_end});
+            self.rebuild_junction(assets, id);
+            self.pending_arms.remove(&id);
+            if matches!(self.selected, Some(Sel::Object(_, new)) if new != id) {
+                self.history.commit();
+                return Ok(());
+            }
+        }
+        if let Some(doc) = self.doc.as_mut() { self.history.rollback(doc); }
+        self.select(original);
+        Err(fail.into())
+    }
+}

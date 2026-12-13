@@ -26,6 +26,8 @@ pub enum Source {
 }
 
 pub struct RoadPlan {
+    /// Original locations of the controls belonging to a relocated junction.
+    pub origins: Vec<(usize, DVec2)>,
     pub net: Network,
     /// Streets whose source ways explicitly exclude lane markings.
     pub unmarked: HashSet<usize>,
@@ -352,6 +354,18 @@ pub fn plan(ev: &Evidence, opt: &Options) -> RoadPlan {
     for s in net.streets.iter_mut() {
         s.ring = s.ways.iter().any(|id| ring_ways.contains(id));
     }
+    let protected = ways.iter().filter(|w| {
+        !matches!(w.tag("bridge"), "" | "no") || !matches!(w.tag("tunnel"), "" | "no") || !matches!(w.tag("layer"), "" | "0")
+    }).map(|w| w.id).collect();
+    let mut origins = Vec::new();
+    let groups = super::compact::compact(&mut net, &protected, &mut origins);
+    super::compact::edge(&mut net, ev.clip, &protected, &mut origins);
+    if !origins.is_empty() {
+        net.merges = net.find_merges();
+    }
+    if groups > 0 {
+        notes.push(format!("{} {groups}", crate::i18n::tr("Groups of short ramps simplified:", "Упрощено групп коротких съездов:")));
+    }
     // (a road leaving or joining a roundabout too big to be built as a ring meets its pieces in
     // a junction, not a slip road's long plate: laid along the curving ring, that plate broke up)
     let on_ring = |i: usize| net.streets.get(i).is_some_and(|s| s.ring);
@@ -441,7 +455,7 @@ pub fn plan(ev: &Evidence, opt: &Options) -> RoadPlan {
     let unmarked = net.streets.iter().enumerate().filter_map(|(i, s)| {
         (!s.ways.is_empty() && s.ways.iter().all(|id| by_id.get(id).is_some_and(|w| w.tag("lane_markings") == "no"))).then_some(i)
     }).collect();
-    RoadPlan { net, lanes, tracks, notes, unmarked }
+    RoadPlan { net, lanes, tracks, notes, unmarked, origins }
 }
 
 /// A street's carriageway width measured on the LiDAR surface: across its axis every 10 m, the

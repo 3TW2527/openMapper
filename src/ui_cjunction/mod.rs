@@ -9,6 +9,7 @@
 //! open to be changed and built again.
 
 mod edit;
+mod nodes;
 #[cfg(test)]
 mod drive;
 mod panel;
@@ -105,6 +106,7 @@ pub struct ComplexJunctions {
     pub(crate) placed: bool,
     picking: Option<Pick>,
     start: Option<Start>,
+    map_drag: Option<nodes::NodeDrag>,
     /// Checks without a person: arms to give a new junction, and build it at once.
     script_arms: Option<Vec<f64>>,
     script_build: bool,
@@ -155,6 +157,7 @@ impl Default for ComplexJunctions {
             placed: false,
             picking: None,
             start: None,
+            map_drag: None,
             script_arms: None,
             script_build: false,
             sel: Selection::new(),
@@ -281,6 +284,11 @@ impl ComplexJunctions {
     /// one to be made again here.
     pub fn edit(&mut self, k: TileKey, id: i64) {
         self.open = true;
+        self.asset = None;
+        self.saved_as = None;
+        self.picking = None;
+        self.views = Views::Plan;
+        self.set_tool(Tool::Select);
         self.start = Some(Start::Object(k, id));
     }
 
@@ -395,7 +403,7 @@ impl ComplexJunctions {
         }
         let Some(assets) = assets else { return };
         // (a start waits for the catalogue: its first road type is the one new arms get)
-        if (self.start.is_some() || self.draft.is_none()) && lib.scanning {
+        if !matches!(self.start, Some(Start::Object(..))) && (self.start.is_some() || self.draft.is_none()) && lib.scanning {
             return;
         }
         let road = if self.start.is_some() || self.draft.is_none() || (self.picking.is_some() && ed.picked.is_some()) { default_road(ed, lib, assets) } else { None };
@@ -432,6 +440,9 @@ impl ComplexJunctions {
                 self.save(roots, actions, false);
             }
             self.name_prompt(ui, roots, actions);
+            if self.tool == Tool::Select && self.views != Views::Solid {
+                ui.label(tr("Drag a blue square to move a road node. Drag the circle to change direction.", "Тяните синий квадрат, чтобы переместить узел дороги. Круг меняет направление."));
+            }
             ui.separator();
             // (the parts laid into the room the window has, never asking for more)
             let area = ui.available_rect_before_wrap();
@@ -552,14 +563,13 @@ impl ComplexJunctions {
                 }
                 return;
             }
-            Start::Object(k, id) => match roots.and_then(|r| Draft::open(doc, r, k, id)) {
-                Some(d) => Some(d),
-                None => doc.object(k, id).map(|o| doc.object_world(k, o, true).truncate()).map(|p| Draft::gather(doc, roots, assets, p, road)),
-            },
+            Start::Object(k, id) => roots.and_then(|r| Draft::for_object(doc, r, assets, k, id)),
         };
         if let Some(d) = &d {
             ed.look_request = Some(d.centre);
             self.message = Some((describe(d), false));
+        } else {
+            self.message = Some((tr("Cannot read the junction or its connected roads", "Не удалось прочитать перекрёсток или его дороги").into(), true));
         }
         let opened = ed.doc.as_ref().map(|doc| d.as_ref().map(|d| made_here(doc, d)).unwrap_or(false)).unwrap_or(false);
         self.set_draft(d, true, opened);
@@ -597,7 +607,7 @@ impl ComplexJunctions {
             Pick::Gather => {
                 // (a junction the creator made, clicked: that one)
                 let d = match hit {
-                    Some(Sel::Object(k, id)) if doc.object(k, id).map(|o| crate::cjunction::is_creator_object(&o.file)).unwrap_or(false) => roots.and_then(|r| Draft::open(doc, r, k, id)),
+                    Some(Sel::Object(k, id)) => roots.and_then(|r| Draft::for_object(doc, r, assets, k, id)),
                     _ => None,
                 };
                 let d = d.unwrap_or_else(|| Draft::gather(doc, roots, assets, at.truncate(), road));
@@ -869,6 +879,12 @@ impl ComplexJunctions {
             }
             let roads_set = self.draft.as_ref().map(|d| d.junction.arms.iter().all(|a| !a.road.is_empty())).unwrap_or(false);
             let again = self.draft.as_ref().is_some_and(|d| d.replaces.iter().any(|(k, id)| ed.doc.as_ref().and_then(|doc| doc.object(*k, *id)).map(|o| crate::cjunction::is_creator_object(&o.file)).unwrap_or(false)));
+            if self.placed && self.asset.is_none() && let Some(roots) = roots {
+                let can = plan.problems.is_empty() && roads_set;
+                if ui.add_enabled(can, egui::Button::new(icons::labelled(Icon::Build, tr("Apply on the map", "Применить на карте")))).clicked() {
+                    self.build(ed, roots);
+                }
+            }
             ui.menu_button(icons::labelled(Icon::Map, tr("Build into the roads", "Встроить в дороги")), |ui| {
                 ui.label(RichText::new(tr("One junction made for one place: the roads there are cut back or carried on to it", "Перекрёсток для одного места: дороги там обрезаются или продлеваются до него")).small().color(pal().text_dim));
                 let place = if self.placed { tr("Move on the map…", "Переставить…") } else { tr("Put on the map…", "Поставить на карту…") };
@@ -1189,8 +1205,12 @@ pub fn object_section(ui: &mut egui::Ui, ed: &Editor, k: TileKey, id: i64, actio
     } else {
         (tr("Make it a complex junction…", "Сделать сложным перекрёстком…"), tr("Opens the complex junction creator on the roads of this automatic junction: corners, crossings and markings of your own", "Открывает редактор сложных перекрёстков на дорогах этого автоматического перекрёстка: свои углы, переходы и разметка"))
     };
-    if ui.button(icons::labelled(Icon::Junction, label)).on_hover_text(hint).clicked() {
+    let label = if saved { label } else { tr("Edit junction nodes…", "Редактировать узлы перекрёстка…") };
+    if ui.add(egui::Button::new(icons::labelled(Icon::Junction, label)).min_size(Vec2::new(ui.available_width(), 32.0))).on_hover_text(hint).clicked() {
         actions.push(Action::EditComplexJunction(k, id));
+    }
+    if !saved {
+        ui.label(tr("Select tool · drag a blue node on the map or click to edit.", "Инструмент «Выбор» · потяни синий узел на карте или нажми для настройки."));
     }
 }
 

@@ -143,6 +143,34 @@ impl Draft {
         Some(d)
     }
 
+    /// Use only the selected plate's helpers, even with several plates close together.
+    pub fn for_object(doc: &Document, roots: &Roots, assets: &mut Assets, k: TileKey, id: i64) -> Option<Draft> {
+        let o = doc.object(k, id)?;
+        if super::is_creator_object(&o.file) {
+            return Self::open(doc, roots, k, id);
+        }
+        if !crate::editor::is_own_junction(&o.file) { return None; }
+        let (abs, helpers) = crate::editor::plate_helpers(&roots.content, assets, &o.file)?;
+        let centre = doc.object_world(k, o, abs).truncate();
+        let pts = crate::selection::helper_points(doc, k, id, abs, &helpers);
+        let ends: Vec<_> = crate::selection::arms_of(doc, &pts).iter().filter_map(|a| crate::selection::free_end_at(doc, a.pos.truncate())).collect();
+        if ends.len() < 2 { return None; }
+        let (mut d, _) = Self::from_ends(doc, assets, centre, &ends)?;
+        for (a, &(key, sid, at_end)) in d.junction.arms.iter_mut().zip(&ends) {
+            let (p, h) = end_of(doc, key, sid, at_end)?;
+            let v = p.truncate() - centre;
+            a.heading = h;
+            a.shift = v.dot(a.right_v());
+            a.length = Some(v.dot(a.dir()).max(1.0));
+            a.corner = 2.0;
+            a.stop_line = false;
+            a.crosswalk = false;
+        }
+        d.replaces = vec![(k, id)];
+        d.sort();
+        Some(d)
+    }
+
     /// The roads whose ends lie on the arms' ends, found again.
     pub fn relink(&mut self, doc: &Document) {
         let plan = self.junction.plan();
@@ -450,7 +478,7 @@ fn link(doc: &mut Document, a: (TileKey, i64), at_end: bool, b: i64) {
 /// Bring a road's end to an arm's end `to` (the road's line height `z` there), arriving with
 /// heading `into`: a straight end piece is made longer or shorter; otherwise the road is cut
 /// back and a smooth piece of its own type laid onto the arm.
-fn snap_end(doc: &mut Document, end: (TileKey, i64, bool), to: DVec2, z: f64, into: f64) -> Result<(), String> {
+fn snap_end(doc: &mut Document, end: (TileKey, i64, bool), to: DVec2, z: f64, into: f64, fitted: Option<f64>) -> Result<(), String> {
     let too_short = || tr("A road is too short to reach its arm: make the arm longer or the corner smaller", "Дорога слишком коротка, чтобы дойти до своего въезда: удлините въезд или уменьшите угол").to_string();
     let (k, id, at_end) = end;
     let (p, out) = end_of(doc, k, id, at_end).ok_or_else(too_short)?;
@@ -482,7 +510,7 @@ fn snap_end(doc: &mut Document, end: (TileKey, i64, bool), to: DVec2, z: f64, in
         }
     }
     // cut back far enough for a smooth piece, then the piece onto the arm
-    let back = (-along).max(0.0) + CONNECT;
+    let back = fitted.unwrap_or_else(|| (-along).max(0.0)) + CONNECT;
     if crate::editor::reach_along(doc, k, id, at_end) < back + 1.0 {
         return Err(too_short());
     }
@@ -766,7 +794,12 @@ pub fn put(doc: &mut Document, roots: &Roots, d: &mut Draft, plan: &super::geom:
         let line_z = d.z + j.rise(e) - a.profile.road_z;
         let to = d.centre + e;
         match d.links[i] {
-            Some(Link::End { key, id, at_end }) => snap_end(doc, (key, id, at_end), to, line_z, roads::norm_deg(a.heading + 180.0))?,
+            Some(Link::End { key, id, at_end }) => {
+                // On an edited plate a lateral drag may require a much longer S-bend
+                // than the four-metre join used for a pre-fitted approach.
+                let fitted = if d.replaces.is_empty() { None } else { d.fit_arm(doc, plan, i).ok() };
+                snap_end(doc, (key, id, at_end), to, line_z, roads::norm_deg(a.heading + 180.0), fitted)?;
+            }
             _ => {
                 // a short road of its own, on with the junction's slope
                 let seg = Seg { start: to, heading: a.heading, length: STUB, radius: 0.0 };
@@ -812,7 +845,16 @@ impl Editor {
             self.history.touch_tile(doc, k);
         }
         self.history.touch_global(doc);
-        let res = put(doc, roots, &mut d, &plan, asphalt.as_deref(), follow);
+        let res = put(doc, roots, &mut d, &plan, asphalt.as_deref(), follow).and_then(|built| {
+            if !d.replaces.is_empty() {
+                let attached = d.links.clone();
+                d.relink(doc);
+                if attached.iter().zip(&d.links).any(|(old, new)| old.is_some() && new.is_none()) {
+                    return Err(tr("Move the node closer to the road to keep it connected", "Сдвиньте узел ближе к дороге, чтобы сохранить соединение").into());
+                }
+            }
+            Ok(built)
+        });
         match res {
             Ok((k, id)) => {
                 self.history.commit();
@@ -912,6 +954,32 @@ mod tests {
         assert_eq!(j.junction.arms.iter().filter(|a| a.crosswalk).count(), 1);
         let paint: f64 = tile.splines.iter().filter(|s| !s.deleted && s.file.contains("_zebra")).map(|s| s.length).sum();
         assert!((paint - 3.5).abs() < 0.01, "{paint}");
+        // Drag on the map using real helpers from the generated model.
+        let obj = &tile.objects[0];
+        let id = obj.id;
+        assets.object_wait(&obj.file, 5000).unwrap();
+        ed.select(Some(crate::doc::Sel::Object(k, id)));
+        ed.tick(&mut assets, 0.016, false);
+        let nodes = ed.junction_nodes();
+        assert_eq!(nodes.len(), 6);
+        let mut cam = crate::camera::Camera::default();
+        cam.jump_to(c.extend(0.), 120.);
+        let view = egui::Rect::from_min_size(egui::pos2(160., 50.), egui::vec2(900., 800.));
+        let screen = |p| {
+            let (x, y) = cam.project(p, view.width(), view.height()).unwrap();
+            (x + view.min.x, y + view.min.y)
+        };
+        let from = nodes[3].pos;
+        let to = from + ((from.truncate() - c).normalize() * 3.0 + DVec2::X).extend(0.);
+        let mut cj = crate::ui_cjunction::ComplexJunctions::default();
+        assert!(cj.begin_node(&ed, &cam, view, screen(from)));
+        assert!(cj.finish_node(&mut ed, &cam, view, screen(to), Some(&roots), Some(&mut assets)));
+        let Some(crate::doc::Sel::Object(k2, id2)) = ed.selected else { panic!("lost selection") };
+        let moved = Draft::open(ed.doc.as_ref().unwrap(), &roots, k2, id2).unwrap();
+        assert!(moved.ends().iter().any(|p| p.distance(to) < 0.1), "{:?} -> {to:?}", moved.ends());
+        assert!(moved.links.iter().all(Option::is_some));
+        ed.undo();
+        assert_eq!(Draft::open(ed.doc.as_ref().unwrap(), &roots, k, id).unwrap().junction, j.junction);
         let _ = std::fs::remove_dir_all(dir);
     }
 

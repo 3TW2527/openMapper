@@ -1585,7 +1585,17 @@ impl App {
                     self.ed.toast(tr("Save the .sli inside your OMSI Splines folder to place it on the map", "Сохраните .sli в папку Splines OMSI, чтобы уложить его на карте"));
                 }
             }
-            Action::ComplexJunctions => self.cj.toggle(),
+            Action::ComplexJunctions => {
+                if !self.cj.open && let Some(Sel::Object(k, id)) = self.ed.selected
+                    && let Some(o) = self.ed.doc.as_ref().and_then(|d| d.object(k, id))
+                    && (crate::editor::is_own_junction(&o.file) || crate::cjunction::is_creator_object(&o.file))
+                {
+                    self.cj.edit(k, id);
+                    self.ed.select(None);
+                } else {
+                    self.cj.toggle();
+                }
+            }
             Action::CrossingPaths | Action::CrossingLights => {
                 let lights = matches!(a, Action::CrossingLights);
                 // (its copy of the object would be on this disk only, and the map's others would get a path they lack)

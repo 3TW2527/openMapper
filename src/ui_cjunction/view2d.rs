@@ -155,8 +155,8 @@ fn handles(cj: &ComplexJunctions, plan: &Plan) -> Vec<Handle> {
             (None, Some(m), _) => out.push(Handle { grip: Grip::CornerRadius(a.id), at: m, shape: Shape2::Diamond }),
             _ => {}
         }
+        out.push(Handle { grip: Grip::ArmShift(a.id), at: a.at(ap.reach, ap.mouth_kerb.0 * 0.75), shape: Shape2::Square });
         if picked_arm(&cj.sel, a.id) {
-            out.push(Handle { grip: Grip::ArmShift(a.id), at: a.at(ap.reach, ap.mouth_kerb.0 * 0.75), shape: Shape2::Square });
             out.push(Handle { grip: Grip::Hold(a.id), at: a.at(ap.zone, ap.gate_kerb.1 + 1.2), shape: Shape2::Diamond });
             if ap.taper > 0.0 {
                 out.push(Handle { grip: Grip::Taper(a.id), at: a.at(ap.zone + ap.taper, ap.mouth_kerb.1 + 1.2), shape: Shape2::Diamond });
@@ -203,7 +203,9 @@ fn handle_at(cj: &ComplexJunctions, plan: &Plan, view: &View, s: Pos2) -> Option
         let dist = (view.screen(h.at) - s).length();
         if dist < 9.0 && best.as_ref().map(|b| dist < b.0).unwrap_or(true) {
             // (an island's corner is an item of its own)
-            let item = if h.grip == Grip::Parts {
+            let item = if let Grip::ArmShift(id) | Grip::ArmEnd(id) = h.grip {
+                Some(Item::Arm(id))
+            } else if h.grip == Grip::Parts {
                 d.junction.islands.iter().find_map(|isl| isl.pts.iter().position(|p| *p == h.at).map(|k| Item::IslandPt(isl.id, k)))
             } else {
                 None
@@ -595,13 +597,15 @@ fn draw(cj: &ComplexJunctions, d: &Draft, p: &egui::Painter, view: &View, plan: 
         let s = view.screen(h.at);
         let island_pt = h.grip == Grip::Parts;
         let on = match hov_grip {
+            Some((g, Some(Item::Arm(_)))) => g == h.grip,
             Some((g, Some(it))) => island_pt && g == h.grip && matches!(it, Item::IslandPt(i, k) if j.islands.iter().any(|x| x.id == i && x.pts.get(k) == Some(&h.at))),
             Some((g, None)) => g == h.grip && !island_pt,
             None => false,
         };
         let chosen = island_pt && j.islands.iter().any(|x| x.pts.iter().enumerate().any(|(k, q)| *q == h.at && (sel.contains(&Item::IslandPt(x.id, k)) || sel.contains(&Item::Island(x.id)))));
-        let fill = if on { Color32::WHITE } else if chosen { PICKED } else { HANDLE };
-        let r = if island_pt { 3.5 } else { 5.0 };
+        let node = matches!(h.grip, Grip::ArmShift(_));
+        let fill = if on { Color32::WHITE } else if node { Color32::from_rgb(45, 171, 255) } else if chosen { PICKED } else { HANDLE };
+        let r = if island_pt { 3.5 } else if node { 8.0 } else { 5.0 };
         let st = Stroke::new(1.0, Color32::BLACK.gamma_multiply(0.7));
         match h.shape {
             Shape2::Circle => {

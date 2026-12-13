@@ -666,7 +666,11 @@ impl ApplicationHandler for App {
                         if pressed && !over_ui {
                             self.fresh_hover();
                         }
-                        if pressed && !over_ui && self.crossing_pick_on_map() {
+                        if (!pressed && self.cj.finish_node(&mut self.ed, &self.cam, self.view, self.mouse.pos, self.roots.as_ref(), self.assets.as_mut()))
+                            || (pressed && !over_ui && !self.keys.alt && !self.crossing.open && self.cj.begin_node(&self.ed, &self.cam, self.view, self.mouse.pos))
+                        {
+                            // The handle owns this gesture, including release outside the map.
+                        } else if pressed && !over_ui && self.crossing_pick_on_map() {
                             // (an end of the crossing's paths, taken on the map: the drag
                             // moves it, and no tool of the map does anything with the click)
                         } else if pressed && !over_ui && self.ed.grab.is_some() {

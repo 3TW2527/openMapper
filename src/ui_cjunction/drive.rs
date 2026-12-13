@@ -211,3 +211,24 @@ fn a_box_picks_islands_and_a_way_is_drawn_picked_and_bent() {
     r.key(&mut cj, Key::Delete, Modifiers::NONE);
     assert!(j(&cj).added.is_empty() && j(&cj).bends.is_empty());
 }
+
+#[test]
+fn unselected_node_can_be_shifted_and_undone() {
+    let mut cj = editor(Template::Six);
+    let mut r = Run::new();
+    r.settle(&mut cj);
+    let before = j(&cj).clone();
+    let arm = &before.arms[2];
+    let p = plan(&cj);
+    let ap = &p.arms[2];
+    let square = arm.at(ap.reach, ap.mouth_kerb.0 * 0.75);
+    let a = at(&cj, square);
+    let b = at(&cj, square + arm.dir()*6.0 + arm.right_v()*2.0);
+    r.drag(&mut cj, a, b, Modifiers::NONE);
+    let moved = &j(&cj).arms[2];
+    assert_eq!(moved.heading, arm.heading);
+    assert!((moved.shift - arm.shift - 2.0).abs() < 0.4);
+    assert!((moved.length.unwrap() - ap.reach - 6.0).abs() < 0.4);
+    r.key(&mut cj, Key::Z, CMD);
+    assert_eq!(*j(&cj), before);
+}

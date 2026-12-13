@@ -7,6 +7,9 @@ impl App {
 
     pub(super) fn key(&mut self, code: Option<KeyCode>, logical: &Key, pressed: bool, el: &ActiveEventLoop) {
         let map = Keymap::of(&self.prefs.keys, Preset::of(&self.prefs.keys_set, self.prefs.omsi_controls));
+        if pressed && code == Some(KeyCode::Escape) && self.cj.cancel_node() {
+            return;
+        }
         if let Some(code) = code {
             if pressed && self.ui.key_capture.is_some() {
                 self.capture_key(code);
