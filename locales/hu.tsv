@@ -6004,3 +6004,19 @@ Connect these two paths	E két út összekötése
 Select one path, then the other with Shift+click	Válasszon egy utat, majd a másikat Shift+kattintással
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Mindkettő egy szabad útja közé új spline kerül, hogy az utak találkozzanak. Maguk a spline-ok nem kapcsolódnak. Ez nem a J
 These two have no path	Ennek a kettőnek nincs útja
+Move the node closer to the road to keep it connected	Húzd a csomópontot közelebb az úthoz a kapcsolat megtartásához
+Could not reconnect the junction	Nem sikerült újra csatlakoztatni a kereszteződést
+Move junction node	Kereszteződési pont mozgatása
+Groups of short ramps simplified:	Egyszerűsített rövid rámpacsoportok:
+Six arms	Hat ág
+Three roads crossing at 60°	Három út 60°-ban keresztezi egymást
+Eight arms	Nyolc ág
+Four roads crossing at 45°	Négy út 45°-ban keresztezi egymást
+Staggered junction	Eltolt kereszteződés
+Two side streets offset by eight metres	Két mellékutca nyolc méterrel eltolva
+Drag a blue square to move a road node. Drag the circle to change direction.	A kék négyzet húzásával mozgathatod az útpontot. A kör húzásával változtathatod az irányt.
+Cannot read the junction or its connected roads	A kereszteződés vagy a csatlakozó utak nem olvashatók
+Edit junction nodes…	Kereszteződési pontok szerkesztése…
+Select tool · drag a blue node on the map or click to edit.	Kijelölőeszköz · Húzd a kék pontot a térképen vagy kattints rá a szerkesztéshez.
+Cannot find all attached roads	Nem található az összes csatlakozó út
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Az út végén lévő négyzetet húzva elfordítás nélkül mozgathatod a csatlakozást. A forgatáshoz húzd a kört.

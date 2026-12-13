@@ -6004,3 +6004,19 @@ Connect these two paths	Collega questi due percorsi
 Select one path, then the other with Shift+click	Seleziona un percorso, poi l'altro con Maiusc+clic
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Un nuovo spline viene posato tra un percorso libero di ciascuno, così i percorsi si incontrano. Gli spline non vengono collegati. Questo non è J
 These two have no path	Questi due non hanno un percorso
+Move the node closer to the road to keep it connected	Avvicina il nodo alla strada per mantenere il collegamento
+Could not reconnect the junction	Impossibile ricollegare l’incrocio
+Move junction node	Sposta nodo dell’incrocio
+Groups of short ramps simplified:	Gruppi di rampe brevi semplificati:
+Six arms	Sei bracci
+Three roads crossing at 60°	Tre strade che si incrociano a 60°
+Eight arms	Otto bracci
+Four roads crossing at 45°	Quattro strade che si incrociano a 45°
+Staggered junction	Incrocio sfalsato
+Two side streets offset by eight metres	Due strade laterali sfalsate di otto metri
+Drag a blue square to move a road node. Drag the circle to change direction.	Trascina un quadrato blu per spostare un nodo stradale. Trascina il cerchio per cambiare direzione.
+Cannot read the junction or its connected roads	Impossibile leggere l’incrocio o le strade collegate
+Edit junction nodes…	Modifica nodi dell’incrocio…
+Select tool · drag a blue node on the map or click to edit.	Strumento di selezione · Trascina un nodo blu sulla mappa o fai clic per modificarlo.
+Cannot find all attached roads	Non sono state trovate tutte le strade collegate
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Trascina il quadrato all’estremità della strada per spostare il raccordo senza ruotarlo. Trascina il cerchio per ruotarlo.

@@ -6005,3 +6005,19 @@ Connect these two paths	Deze twee paden verbinden
 Select one path, then the other with Shift+click	Selecteer één pad en dan het andere met Shift+klik
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Er wordt een nieuwe spline gelegd tussen een vrij pad van elk, zodat de paden samenkomen. De splines zelf worden niet verbonden. Dit is niet J
 These two have no path	Deze twee hebben geen pad
+Move the node closer to the road to keep it connected	Verplaats het knooppunt dichter naar de weg om de verbinding te behouden
+Could not reconnect the junction	Kan het kruispunt niet opnieuw verbinden
+Move junction node	Knooppunt van kruispunt verplaatsen
+Groups of short ramps simplified:	Vereenvoudigde groepen korte verbindingswegen:
+Six arms	Zes takken
+Three roads crossing at 60°	Drie wegen die elkaar onder 60° kruisen
+Eight arms	Acht takken
+Four roads crossing at 45°	Vier wegen die elkaar onder 45° kruisen
+Staggered junction	Versprongen kruispunt
+Two side streets offset by eight metres	Twee zijstraten die acht meter verspringen
+Drag a blue square to move a road node. Drag the circle to change direction.	Sleep een blauw vierkant om een wegknooppunt te verplaatsen. Sleep de cirkel om de richting te wijzigen.
+Cannot read the junction or its connected roads	Kan het kruispunt of de aangesloten wegen niet lezen
+Edit junction nodes…	Knooppunten van kruispunt bewerken…
+Select tool · drag a blue node on the map or click to edit.	Selectiegereedschap · Sleep een blauw knooppunt op de kaart of klik om het te bewerken.
+Cannot find all attached roads	Niet alle aangesloten wegen zijn gevonden
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Sleep het vierkant aan het einde van de weg om de aansluiting zonder draaien te verplaatsen. Sleep de cirkel om te draaien.

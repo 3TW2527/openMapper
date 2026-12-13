@@ -6004,3 +6004,19 @@ Connect these two paths	Ikonekta ang dalawang landas na ito
 Select one path, then the other with Shift+click	Pumili ng isang landas, tapos ang isa pa gamit ang Shift+click
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	May bagong spline na inilalagay sa pagitan ng isang malayang landas ng bawat isa, para magtagpo ang mga landas. Ang mga spline mismo ay hindi ikinokonekta. Hindi ito J
 These two have no path	Walang landas ang dalawang ito
+Move the node closer to the road to keep it connected	Ilapit ang node sa kalsada para manatiling nakakonekta
+Could not reconnect the junction	Hindi maikonektang muli ang sangandaan
+Move junction node	Ilipat ang node ng sangandaan
+Groups of short ramps simplified:	Mga pangkat ng maiikling rampa na pinasimple:
+Six arms	Anim na sanga
+Three roads crossing at 60°	Tatlong kalsadang nagsasalubong sa 60°
+Eight arms	Walong sanga
+Four roads crossing at 45°	Apat na kalsadang nagsasalubong sa 45°
+Staggered junction	Hindi magkatapat na sangandaan
+Two side streets offset by eight metres	Dalawang kalsada sa gilid na walong metro ang pagitan
+Drag a blue square to move a road node. Drag the circle to change direction.	I-drag ang asul na parisukat para ilipat ang node ng kalsada. I-drag ang bilog para baguhin ang direksyon.
+Cannot read the junction or its connected roads	Hindi mabasa ang sangandaan o ang mga nakakonektang kalsada
+Edit junction nodes…	I-edit ang mga node ng sangandaan…
+Select tool · drag a blue node on the map or click to edit.	Pangpili · I-drag ang asul na node sa mapa o i-click para i-edit.
+Cannot find all attached roads	Hindi mahanap ang lahat ng nakakonektang kalsada
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	I-drag ang parisukat sa dulo ng kalsada para ilipat ang koneksyon nang hindi iniikot. I-drag ang bilog para paikutin.

@@ -6004,3 +6004,19 @@ Connect these two paths	Злучыць гэтыя два шляхі
 Select one path, then the other with Shift+click	Выберыце адзін шлях, потым другі з Shift+пстрыкам
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Паміж свабодным шляхам кожнага кладзецца новы сплайн, каб шляхі сышліся. Самі сплайны не звязваюцца. Гэта не J
 These two have no path	У гэтых двух няма шляху
+Move the node closer to the road to keep it connected	Перасуньце вузел бліжэй да дарогі, каб захаваць злучэнне
+Could not reconnect the junction	Не ўдалося зноў злучыць скрыжаванне
+Move junction node	Перамясціць вузел скрыжавання
+Groups of short ramps simplified:	Спрошчана груп кароткіх з’ездаў:
+Six arms	Шэсць пад’ездаў
+Three roads crossing at 60°	Тры дарогі перасякаюцца пад вуглом 60°
+Eight arms	Восем пад’ездаў
+Four roads crossing at 45°	Чатыры дарогі перасякаюцца пад вуглом 45°
+Staggered junction	Зрушанае скрыжаванне
+Two side streets offset by eight metres	Дзве бакавыя вуліцы зрушаны на восем метраў
+Drag a blue square to move a road node. Drag the circle to change direction.	Перацягніце сіні квадрат, каб перамясціць вузел дарогі. Перацягніце круг, каб змяніць кірунак.
+Cannot read the junction or its connected roads	Не ўдалося прачытаць скрыжаванне або далучаныя дарогі
+Edit junction nodes…	Рэдагаваць вузлы скрыжавання…
+Select tool · drag a blue node on the map or click to edit.	Інструмент выбару · Перацягніце сіні вузел на карце або націсніце для рэдагавання.
+Cannot find all attached roads	Не ўдалося знайсці ўсе далучаныя дарогі
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Перацягніце квадрат на канцы дарогі, каб зрушыць злучэнне без павароту. Для павароту перацягніце круг.

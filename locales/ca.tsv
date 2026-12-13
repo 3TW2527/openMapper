@@ -6004,3 +6004,19 @@ Connect these two paths	Connectar aquests dos camins
 Select one path, then the other with Shift+click	Seleccioneu un camí i després l'altre amb Maj+clic
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Es posa un spline nou entre un camí lliure de cadascun, perquè els camins es trobin. Els splines no queden enllaçats. Això no és J
 These two have no path	Aquests dos no tenen camí
+Move the node closer to the road to keep it connected	Acosta el node a la carretera per mantenir la connexió
+Could not reconnect the junction	No s’ha pogut reconnectar la cruïlla
+Move junction node	Mou el node de la cruïlla
+Groups of short ramps simplified:	Grups de ramals curts simplificats:
+Six arms	Sis braços
+Three roads crossing at 60°	Tres carreteres que es creuen a 60°
+Eight arms	Vuit braços
+Four roads crossing at 45°	Quatre carreteres que es creuen a 45°
+Staggered junction	Cruïlla desplaçada
+Two side streets offset by eight metres	Dos carrers laterals desplaçats vuit metres entre si
+Drag a blue square to move a road node. Drag the circle to change direction.	Arrossega un quadrat blau per moure un node viari. Arrossega el cercle per canviar la direcció.
+Cannot read the junction or its connected roads	No es pot llegir la cruïlla o les carreteres connectades
+Edit junction nodes…	Edita els nodes de la cruïlla…
+Select tool · drag a blue node on the map or click to edit.	Eina de selecció · Arrossega un node blau al mapa o fes-hi clic per editar-lo.
+Cannot find all attached roads	No s’han trobat totes les carreteres connectades
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Arrossega el quadrat de l’extrem de la carretera per moure la connexió sense girar-la. Arrossega el cercle per girar-la.

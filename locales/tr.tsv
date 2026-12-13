@@ -6004,3 +6004,19 @@ Connect these two paths	Bu iki yolu bağla
 Select one path, then the other with Shift+click	Bir yol seçin, sonra diğerini Shift+tıklama ile
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Her birinin boş bir yolunun arasına yeni bir spline döşenir, yollar buluşur. Spline'ların kendisi bağlanmaz. Bu J değildir
 These two have no path	Bu ikisinin yolu yok
+Move the node closer to the road to keep it connected	Bağlantıyı korumak için düğümü yola yaklaştırın
+Could not reconnect the junction	Kavşak yeniden bağlanamadı
+Move junction node	Kavşak düğümünü taşı
+Groups of short ramps simplified:	Basitleştirilen kısa bağlantı yolu grupları:
+Six arms	Altı kol
+Three roads crossing at 60°	60° açıyla kesişen üç yol
+Eight arms	Sekiz kol
+Four roads crossing at 45°	45° açıyla kesişen dört yol
+Staggered junction	Şaşırtmalı kavşak
+Two side streets offset by eight metres	Birbirinden sekiz metre kaydırılmış iki yan sokak
+Drag a blue square to move a road node. Drag the circle to change direction.	Yol düğümünü taşımak için mavi kareyi sürükleyin. Yönü değiştirmek için daireyi sürükleyin.
+Cannot read the junction or its connected roads	Kavşak veya bağlı yollar okunamıyor
+Edit junction nodes…	Kavşak düğümlerini düzenle…
+Select tool · drag a blue node on the map or click to edit.	Seçim aracı · Haritada mavi düğümü sürükleyin veya düzenlemek için tıklayın.
+Cannot find all attached roads	Bağlı yolların tümü bulunamadı
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Bağlantıyı döndürmeden taşımak için yolun sonundaki kareyi sürükleyin. Döndürmek için daireyi sürükleyin.

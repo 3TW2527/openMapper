@@ -6004,3 +6004,19 @@ Connect these two paths	Spojit tyto dvě cesty
 Select one path, then the other with Shift+click	Vyberte jednu cestu a pak druhou se Shift+klikem
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Mezi volnou cestu každého se položí nový splin, aby se cesty setkaly. Samotné spliny se nespojí. Toto není J
 These two have no path	Tyto dvě nemají cestu
+Move the node closer to the road to keep it connected	Posuňte uzel blíže k silnici, aby zůstal připojený
+Could not reconnect the junction	Křižovatku se nepodařilo znovu připojit
+Move junction node	Přesunout uzel křižovatky
+Groups of short ramps simplified:	Zjednodušené skupiny krátkých ramp:
+Six arms	Šest ramen
+Three roads crossing at 60°	Tři silnice se kříží pod úhlem 60°
+Eight arms	Osm ramen
+Four roads crossing at 45°	Čtyři silnice se kříží pod úhlem 45°
+Staggered junction	Odsazená křižovatka
+Two side streets offset by eight metres	Dvě boční ulice vzájemně posunuté o osm metrů
+Drag a blue square to move a road node. Drag the circle to change direction.	Přetažením modrého čtverce přesuňte uzel silnice. Přetažením kruhu změňte směr.
+Cannot read the junction or its connected roads	Nelze načíst křižovatku nebo připojené silnice
+Edit junction nodes…	Upravit uzly křižovatky…
+Select tool · drag a blue node on the map or click to edit.	Nástroj výběru · Přetáhněte modrý uzel na mapě nebo ho kliknutím upravte.
+Cannot find all attached roads	Nelze najít všechny připojené silnice
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Přetažením čtverce na konci silnice posuňte napojení bez otáčení. Přetažením kruhu jej otočte.

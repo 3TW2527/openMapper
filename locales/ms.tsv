@@ -6004,3 +6004,19 @@ Connect these two paths	Sambungkan dua laluan ini
 Select one path, then the other with Shift+click	Pilih satu laluan, kemudian yang lain dengan Shift+klik
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Spline baharu diletakkan antara satu laluan bebas setiap satu, supaya laluan itu bertemu. Spline itu sendiri tidak disambungkan. Ini bukan J
 These two have no path	Dua ini tiada laluan
+Move the node closer to the road to keep it connected	Alihkan nod lebih dekat ke jalan untuk mengekalkan sambungan
+Could not reconnect the junction	Tidak dapat menyambungkan semula persimpangan
+Move junction node	Alihkan nod persimpangan
+Groups of short ramps simplified:	Kumpulan susur pendek yang dipermudah:
+Six arms	Enam cabang
+Three roads crossing at 60°	Tiga jalan bersilang pada sudut 60°
+Eight arms	Lapan cabang
+Four roads crossing at 45°	Empat jalan bersilang pada sudut 45°
+Staggered junction	Persimpangan beranjak
+Two side streets offset by eight metres	Dua jalan sisi dianjak lapan meter antara satu sama lain
+Drag a blue square to move a road node. Drag the circle to change direction.	Seret petak biru untuk mengalihkan nod jalan. Seret bulatan untuk mengubah arah.
+Cannot read the junction or its connected roads	Tidak dapat membaca persimpangan atau jalan yang bersambung
+Edit junction nodes…	Edit nod persimpangan…
+Select tool · drag a blue node on the map or click to edit.	Alat pemilihan · Seret nod biru pada peta atau klik untuk mengedit.
+Cannot find all attached roads	Tidak semua jalan yang bersambung ditemui
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Seret petak di hujung jalan untuk mengalihkan sambungan tanpa memutarkannya. Seret bulatan untuk memutar.

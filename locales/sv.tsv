@@ -6004,3 +6004,19 @@ Connect these two paths	Koppla ihop de här två vägarna
 Select one path, then the other with Shift+click	Välj en väg och sedan den andra med Skift+klick
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	En ny spline läggs mellan en fri väg på varje, så att vägarna möts. Själva splinesen kopplas inte ihop. Det här är inte J
 These two have no path	De här två har ingen väg
+Move the node closer to the road to keep it connected	Flytta noden närmare vägen för att behålla anslutningen
+Could not reconnect the junction	Kunde inte återansluta korsningen
+Move junction node	Flytta korsningsnod
+Groups of short ramps simplified:	Förenklade grupper av korta ramper:
+Six arms	Sex armar
+Three roads crossing at 60°	Tre vägar som korsas i 60°
+Eight arms	Åtta armar
+Four roads crossing at 45°	Fyra vägar som korsas i 45°
+Staggered junction	Förskjuten korsning
+Two side streets offset by eight metres	Två sidogator förskjutna åtta meter från varandra
+Drag a blue square to move a road node. Drag the circle to change direction.	Dra en blå fyrkant för att flytta en vägnod. Dra cirkeln för att ändra riktning.
+Cannot read the junction or its connected roads	Kan inte läsa korsningen eller de anslutna vägarna
+Edit junction nodes…	Redigera korsningsnoder…
+Select tool · drag a blue node on the map or click to edit.	Markeringsverktyg · Dra en blå nod på kartan eller klicka för att redigera.
+Cannot find all attached roads	Hittar inte alla anslutna vägar
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Dra fyrkanten vid vägens slut för att flytta anslutningen utan att vrida den. Dra cirkeln för att vrida.

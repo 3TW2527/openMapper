@@ -6004,3 +6004,19 @@ Connect these two paths	이 두 경로를 연결
 Select one path, then the other with Shift+click	경로 하나를 고른 뒤 Shift+클릭으로 다른 하나
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	각각의 빈 경로 사이에 새 스플라인이 놓여 경로가 만납니다. 스플라인 자체는 연결되지 않습니다. 이것은 J가 아닙니다
 These two have no path	이 둘에는 경로가 없습니다
+Move the node closer to the road to keep it connected	연결을 유지하려면 노드를 도로에 더 가깝게 이동하세요
+Could not reconnect the junction	교차로를 다시 연결할 수 없습니다
+Move junction node	교차로 노드 이동
+Groups of short ramps simplified:	단순화한 짧은 연결로 그룹 수:
+Six arms	육거리
+Three roads crossing at 60°	도로 세 개가 60°로 교차
+Eight arms	팔거리
+Four roads crossing at 45°	도로 네 개가 45°로 교차
+Staggered junction	엇갈린 교차로
+Two side streets offset by eight metres	양쪽 도로가 8미터 어긋난 교차로
+Drag a blue square to move a road node. Drag the circle to change direction.	파란 사각형을 드래그하여 도로 노드를 이동하세요. 원을 드래그하여 방향을 바꾸세요.
+Cannot read the junction or its connected roads	교차로 또는 연결된 도로를 읽을 수 없습니다
+Edit junction nodes…	교차로 노드 편집…
+Select tool · drag a blue node on the map or click to edit.	선택 도구 · 지도에서 파란 노드를 드래그하거나 클릭하여 편집하세요.
+Cannot find all attached roads	연결된 도로를 모두 찾을 수 없습니다
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	도로 끝의 사각형을 드래그하면 방향을 유지한 채 연결 지점을 이동할 수 있습니다. 회전하려면 원을 드래그하세요.

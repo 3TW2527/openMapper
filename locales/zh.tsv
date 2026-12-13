@@ -6000,3 +6000,19 @@ Connect these two paths	接上这两条路径
 Select one path, then the other with Shift+click	请先选择一条路径，再按 Shift+点击另一条
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	两个空着的末端之间会加一段新 Spline，让两边的路径接上。两边的 Spline 不会连在一起。这不是 J
 These two have no path	这两条没有路径
+Move the node closer to the road to keep it connected	将节点移近道路以保持连接
+Could not reconnect the junction	无法重新连接路口
+Move junction node	移动路口节点
+Groups of short ramps simplified:	已简化的短匝道组数：
+Six arms	六岔路口
+Three roads crossing at 60°	三条道路以 60° 角相交
+Eight arms	八岔路口
+Four roads crossing at 45°	四条道路以 45° 角相交
+Staggered junction	错位路口
+Two side streets offset by eight metres	两条支路相互错开八米
+Drag a blue square to move a road node. Drag the circle to change direction.	拖动蓝色方块移动道路节点。拖动圆圈改变方向。
+Cannot read the junction or its connected roads	无法读取路口或与其相连的道路
+Edit junction nodes…	编辑路口节点…
+Select tool · drag a blue node on the map or click to edit.	选择工具 · 在地图上拖动蓝色节点，或点击进行编辑。
+Cannot find all attached roads	未能找到所有相连的道路
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	拖动道路末端的方块可在保持方向的同时移动连接点。拖动圆圈可旋转。

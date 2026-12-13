@@ -6004,3 +6004,19 @@ Connect these two paths	Nối hai đường này
 Select one path, then the other with Shift+click	Chọn một đường, rồi đường kia bằng Shift+nhấp
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Một spline mới được đặt giữa một đường trống của mỗi bên, để các đường gặp nhau. Bản thân các spline không được nối. Đây không phải J
 These two have no path	Hai cái này không có đường
+Move the node closer to the road to keep it connected	Di chuyển nút lại gần đường để giữ kết nối
+Could not reconnect the junction	Không thể nối lại giao lộ
+Move junction node	Di chuyển nút giao lộ
+Groups of short ramps simplified:	Số nhóm đường nhánh ngắn đã đơn giản hóa:
+Six arms	Sáu nhánh
+Three roads crossing at 60°	Ba đường giao nhau ở góc 60°
+Eight arms	Tám nhánh
+Four roads crossing at 45°	Bốn đường giao nhau ở góc 45°
+Staggered junction	Giao lộ lệch
+Two side streets offset by eight metres	Hai đường bên lệch nhau tám mét
+Drag a blue square to move a road node. Drag the circle to change direction.	Kéo ô vuông màu xanh lam để di chuyển nút đường. Kéo hình tròn để đổi hướng.
+Cannot read the junction or its connected roads	Không thể đọc giao lộ hoặc các đường kết nối
+Edit junction nodes…	Chỉnh sửa các nút giao lộ…
+Select tool · drag a blue node on the map or click to edit.	Công cụ chọn · Kéo nút xanh lam trên bản đồ hoặc nhấp để chỉnh sửa.
+Cannot find all attached roads	Không tìm thấy đủ các đường kết nối
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Kéo ô vuông ở cuối đường để di chuyển điểm nối mà không xoay. Kéo hình tròn để xoay.

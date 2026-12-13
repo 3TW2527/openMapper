@@ -6004,3 +6004,19 @@ Connect these two paths	この二つの経路を接続
 Select one path, then the other with Shift+click	経路を一つ選び、Shift+クリックでもう一つ
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	それぞれの空いている経路の間に新しいスプラインが置かれ、経路がつながります。スプライン自体は接続されません。これは J ではありません
 These two have no path	この二つには経路がありません
+Move the node closer to the road to keep it connected	接続を維持するにはノードを道路に近づけてください
+Could not reconnect the junction	交差点を再接続できませんでした
+Move junction node	交差点のノードを移動
+Groups of short ramps simplified:	簡略化した短いランプのグループ数：
+Six arms	六差路
+Three roads crossing at 60°	3本の道路が60°で交差
+Eight arms	八差路
+Four roads crossing at 45°	4本の道路が45°で交差
+Staggered junction	食い違い交差点
+Two side streets offset by eight metres	脇道2本の位置が8メートルずれた交差点
+Drag a blue square to move a road node. Drag the circle to change direction.	青い四角をドラッグして道路のノードを移動します。円をドラッグすると方向が変わります。
+Cannot read the junction or its connected roads	交差点または接続道路を読み込めません
+Edit junction nodes…	交差点のノードを編集…
+Select tool · drag a blue node on the map or click to edit.	選択ツール · 地図上の青いノードをドラッグするか、クリックして編集します。
+Cannot find all attached roads	接続道路の一部が見つかりません
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	道路端の四角をドラッグすると、向きを変えずに接続位置を移動できます。回転するには円をドラッグします。

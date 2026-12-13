@@ -6004,3 +6004,19 @@ Connect these two paths	Осы екі жолды қосу
 Select one path, then the other with Shift+click	Бір жолды таңдаңыз, содан кейін екіншісін Shift+басумен
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Әрқайсысының бос жолының арасына жаңа сплайн салынады, жолдар түйіседі. Сплайндардың өзі қосылмайды. Бұл J емес
 These two have no path	Бұл екеуінің жолы жоқ
+Move the node closer to the road to keep it connected	Байланысты сақтау үшін түйінді жолға жақындатыңыз
+Could not reconnect the junction	Қиылысты қайта қосу мүмкін болмады
+Move junction node	Қиылыс түйінін жылжыту
+Groups of short ramps simplified:	Жеңілдетілген қысқа бұрылыс жолдары топтарының саны:
+Six arms	Алты тармақ
+Three roads crossing at 60°	60° бұрышпен қиылысатын үш жол
+Eight arms	Сегіз тармақ
+Four roads crossing at 45°	45° бұрышпен қиылысатын төрт жол
+Staggered junction	Ығысқан қиылыс
+Two side streets offset by eight metres	Бір-бірінен сегіз метрге ығысқан екі бүйір көше
+Drag a blue square to move a road node. Drag the circle to change direction.	Жол түйінін жылжыту үшін көк шаршыны сүйреңіз. Бағытты өзгерту үшін шеңберді сүйреңіз.
+Cannot read the junction or its connected roads	Қиылысты немесе оған қосылған жолдарды оқу мүмкін емес
+Edit junction nodes…	Қиылыс түйіндерін өңдеу…
+Select tool · drag a blue node on the map or click to edit.	Таңдау құралы · Картадағы көк түйінді сүйреңіз немесе өңдеу үшін басыңыз.
+Cannot find all attached roads	Қосылған жолдардың барлығы табылмады
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Қосылымды бұрмай жылжыту үшін жол соңындағы шаршыны сүйреңіз. Бұру үшін шеңберді сүйреңіз.

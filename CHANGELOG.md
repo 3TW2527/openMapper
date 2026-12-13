@@ -6,13 +6,19 @@ version from this file.
 
 ## Unreleased
 
+## 0.3.13 - 2026-12-12
+
 ### Added
-- Move a road connection in the junction editor by dragging its square handle. The road keeps
-  its heading. New templates cover staggered junctions and junctions with six or eight arms.
+- Select a junction to drag its numbered blue nodes directly on the map. Click a node to open
+  the junction editor. Drag a square to move the connection or a circle to change its heading.
+  New templates cover staggered junctions and junctions with six or eight arms.
 - OpenStreetMap generation uses mapped signals and pedestrian crossings, including zebra
-  markings between junctions. It tries additional layouts for tightly grouped roads.
+  markings between junctions.
+- Join two selected paths with a new spline while keeping the original splines independent.
 
 ### Fixed
+- To reduce overlapping roads, the OSM generator can simplify dense groups of short ramps
+  into one junction and adjust approaches near the map boundary.
 - **A corner's mitre is no longer cut short at 4**: the skew openMapper puts on two splines that
   meet is the tangent of half the turn, and it stopped at 4 - a joint of about 152°. Turning a
   road past that angle left the two profiles unmited, so one side stuck out. It now goes on to

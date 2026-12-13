@@ -6002,3 +6002,19 @@ Connect these two paths	Relier ces deux chemins
 Select one path, then the other with Shift+click	Sélectionnez un chemin, puis l'autre avec Maj+clic
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Un nouveau spline est posé entre un chemin libre de chacun, pour que les chemins se rejoignent. Les splines eux-mêmes ne sont pas reliés. Ce n'est pas J
 These two have no path	Ces deux-là n'ont pas de chemin
+Move the node closer to the road to keep it connected	Rapprochez le nœud de la route pour conserver la connexion
+Could not reconnect the junction	Impossible de reconnecter le carrefour
+Move junction node	Déplacer le nœud du carrefour
+Groups of short ramps simplified:	Groupes de bretelles courtes simplifiés :
+Six arms	Six branches
+Three roads crossing at 60°	Trois routes se croisant à 60°
+Eight arms	Huit branches
+Four roads crossing at 45°	Quatre routes se croisant à 45°
+Staggered junction	Carrefour décalé
+Two side streets offset by eight metres	Deux rues latérales décalées de huit mètres
+Drag a blue square to move a road node. Drag the circle to change direction.	Faites glisser un carré bleu pour déplacer un nœud routier. Faites glisser le cercle pour changer de direction.
+Cannot read the junction or its connected roads	Impossible de lire le carrefour ou les routes raccordées
+Edit junction nodes…	Modifier les nœuds du carrefour…
+Select tool · drag a blue node on the map or click to edit.	Outil de sélection · Faites glisser un nœud bleu sur la carte ou cliquez dessus pour le modifier.
+Cannot find all attached roads	Certaines routes raccordées sont introuvables
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Faites glisser le carré en bout de route pour déplacer le raccord sans le tourner. Faites glisser le cercle pour le faire pivoter.

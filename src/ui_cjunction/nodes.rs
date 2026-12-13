@@ -151,7 +151,7 @@ impl NodeDrag {
     ) -> Result<(), String> {
         let fail = tr(
             "Cannot find all attached roads",
-            "Не удалось найти все подключённые дороги",
+            "Не удалось найти все подключённые дороги"
         );
         let doc = ed.doc.as_ref().ok_or(fail)?;
         let o = doc.object(self.key, self.id).ok_or(fail)?;

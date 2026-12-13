@@ -6002,3 +6002,19 @@ Connect these two paths	Diese zwei Pfade verbinden
 Select one path, then the other with Shift+click	Wähle einen Pfad, dann den anderen mit Umschalt+Klick
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Zwischen einen freien Pfad jedes der beiden wird ein neuer Spline gelegt, sodass die Pfade zusammentreffen. Die Splines selbst werden nicht verbunden. Das ist nicht J
 These two have no path	Diese beiden haben keinen Pfad
+Move the node closer to the road to keep it connected	Verschiebe den Knoten näher an die Straße, damit die Verbindung erhalten bleibt
+Could not reconnect the junction	Kreuzung konnte nicht wieder verbunden werden
+Move junction node	Kreuzungsknoten verschieben
+Groups of short ramps simplified:	Vereinfachte Gruppen kurzer Rampen:
+Six arms	Sechs Arme
+Three roads crossing at 60°	Drei Straßen kreuzen sich im Winkel von 60°
+Eight arms	Acht Arme
+Four roads crossing at 45°	Vier Straßen kreuzen sich im Winkel von 45°
+Staggered junction	Versetzte Kreuzung
+Two side streets offset by eight metres	Zwei Seitenstraßen mit acht Metern Versatz
+Drag a blue square to move a road node. Drag the circle to change direction.	Ziehe ein blaues Quadrat, um einen Straßenknoten zu verschieben. Ziehe den Kreis, um die Richtung zu ändern.
+Cannot read the junction or its connected roads	Kreuzung oder angeschlossene Straßen können nicht gelesen werden
+Edit junction nodes…	Kreuzungsknoten bearbeiten…
+Select tool · drag a blue node on the map or click to edit.	Auswahlwerkzeug · Blauen Knoten auf der Karte ziehen oder zum Bearbeiten anklicken.
+Cannot find all attached roads	Nicht alle angeschlossenen Straßen gefunden
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Ziehe das Quadrat am Straßenende, um den Anschluss ohne Drehung zu verschieben. Ziehe den Kreis zum Drehen.

@@ -6004,3 +6004,19 @@ Connect these two paths	ต่อสองเส้นนี้เข้าด�
 Select one path, then the other with Shift+click	เลือกเส้นทางหนึ่ง แล้ว Shift+คลิกอีกเส้น
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Spline ใหม่ถูกวางระหว่างเส้นทางที่ว่างของแต่ละเส้น เพื่อให้เส้นทางมาบรรจบกัน ตัว Spline ไม่ได้ถูกเชื่อม นี่ไม่ใช่ J
 These two have no path	สองเส้นนี้ไม่มีเส้นทาง
+Move the node closer to the road to keep it connected	ย้ายโหนดเข้าใกล้ถนนเพื่อให้ยังเชื่อมต่ออยู่
+Could not reconnect the junction	เชื่อมต่อทางแยกอีกครั้งไม่ได้
+Move junction node	ย้ายโหนดทางแยก
+Groups of short ramps simplified:	จำนวนกลุ่มทางลาดสั้นที่ปรับให้ง่ายขึ้น:
+Six arms	หกแยก
+Three roads crossing at 60°	ถนนสามสายตัดกันที่มุม 60°
+Eight arms	แปดแยก
+Four roads crossing at 45°	ถนนสี่สายตัดกันที่มุม 45°
+Staggered junction	ทางแยกเยื้องกัน
+Two side streets offset by eight metres	ถนนด้านข้างสองสายเยื้องกันแปดเมตร
+Drag a blue square to move a road node. Drag the circle to change direction.	ลากสี่เหลี่ยมสีน้ำเงินเพื่อย้ายโหนดถนน ลากวงกลมเพื่อเปลี่ยนทิศทาง
+Cannot read the junction or its connected roads	อ่านทางแยกหรือถนนที่เชื่อมต่อไม่ได้
+Edit junction nodes…	แก้ไขโหนดทางแยก…
+Select tool · drag a blue node on the map or click to edit.	เครื่องมือเลือก · ลากโหนดสีน้ำเงินบนแผนที่หรือคลิกเพื่อแก้ไข
+Cannot find all attached roads	พบถนนที่เชื่อมต่อไม่ครบ
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	ลากสี่เหลี่ยมที่ปลายถนนเพื่อย้ายจุดเชื่อมต่อโดยไม่หมุน ลากวงกลมเพื่อหมุน

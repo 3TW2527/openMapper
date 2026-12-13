@@ -6004,3 +6004,19 @@ Connect these two paths	Połącz te dwie ścieżki
 Select one path, then the other with Shift+click	Wybierz jedną ścieżkę, potem drugą ze Shift+klik
 A new spline is laid between a free path of each, so those paths meet. The splines themselves are not linked. This is not J	Między wolną ścieżką każdej kładziony jest nowy splin, aby ścieżki się spotkały. Same spliny nie są łączone. To nie jest J
 These two have no path	Te dwie nie mają ścieżki
+Move the node closer to the road to keep it connected	Przesuń węzeł bliżej drogi, aby zachować połączenie
+Could not reconnect the junction	Nie udało się ponownie połączyć skrzyżowania
+Move junction node	Przesuń węzeł skrzyżowania
+Groups of short ramps simplified:	Uproszczone grupy krótkich łącznic:
+Six arms	Sześć wlotów
+Three roads crossing at 60°	Trzy drogi przecinające się pod kątem 60°
+Eight arms	Osiem wlotów
+Four roads crossing at 45°	Cztery drogi przecinające się pod kątem 45°
+Staggered junction	Skrzyżowanie z przesunięciem
+Two side streets offset by eight metres	Dwie boczne ulice przesunięte względem siebie o osiem metrów
+Drag a blue square to move a road node. Drag the circle to change direction.	Przeciągnij niebieski kwadrat, aby przesunąć węzeł drogi. Przeciągnij koło, aby zmienić kierunek.
+Cannot read the junction or its connected roads	Nie można odczytać skrzyżowania lub połączonych dróg
+Edit junction nodes…	Edytuj węzły skrzyżowania…
+Select tool · drag a blue node on the map or click to edit.	Narzędzie wyboru · Przeciągnij niebieski węzeł na mapie lub kliknij, aby go edytować.
+Cannot find all attached roads	Nie znaleziono wszystkich połączonych dróg
+Drag the square at the road end to move the connection without turning it. Drag the circle to turn.	Przeciągnij kwadrat na końcu drogi, aby przesunąć połączenie bez obracania. Przeciągnij koło, aby obrócić.
