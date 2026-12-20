@@ -3,7 +3,7 @@
 The map generator's roads are designed by `crates/roadnet`, a pure crate (no editor, no
 assets): OpenStreetMap ways in, a complete road **design** out. The app (`src/mapgen/`) only
 lays what the design says. This replaces the old way of laying every street to its node and
-then cutting, bending and patching it onto junction plates by trial and error — the source of
+then cutting, bending and patching it onto junction plates by trial and error: the source of
 roads running into each other, gaps, "noodles", crooked junctions and wrongly turned lamps.
 
 ```text
@@ -30,7 +30,7 @@ Nothing is ever snapped, searched for nearby, cut back or bent afterwards.
 * `geom.rs` and `input.rs` are shared: do not change existing items there. Add helpers you need
   to your own module.
 
-## Stage A — topology (`topo.rs`)
+## Stage A: topology (`topo.rs`)
 
 `topo::build(&Input) -> Graph`.
 
@@ -52,7 +52,7 @@ Nothing is ever snapped, searched for nearby, cut back or bent afterwards.
 * Node flags: `signals` (`highway=traffic_signals` on the node, not `crossing=traffic_signals`),
   `crossing`, `mini_roundabout`.
 
-## Stage B — streets (`streets.rs`)
+## Stage B: streets (`streets.rs`)
 
 `streets::build(&Graph, &Input) -> StreetNet`.
 
@@ -86,7 +86,7 @@ Nothing is ever snapped, searched for nearby, cut back or bent afterwards.
   road stubs under 12 m with a free end at a junction; isolated service pieces under 35 m.
 * Streets never overlap each other except at their common nodes.
 
-## Stage C — cross-sections and styles (`section.rs`)
+## Stage C: cross-sections and styles (`section.rs`)
 
 `section::sections(&StreetNet, &Input) -> Vec<Section>` (one per street, rings included).
 
@@ -111,7 +111,7 @@ Nothing is ever snapped, searched for nearby, cut back or bent afterwards.
 * Markings: by class and region (centre dashed/solid/double, lane dashed, edge lines on main
   roads; none on service/living/track or `lane_markings=no`; yellow centre in NorthAmerica).
 
-## Stage D — junctions (`junction.rs`)
+## Stage D: junctions (`junction.rs`)
 
 `junction::layout(&StreetNet, &[Section], &Input) -> Layout`.
 
@@ -127,7 +127,7 @@ Nothing is ever snapped, searched for nearby, cut back or bent afterwards.
   between the arms leaves no room.
 * **Reach**: from the centre to where the street begins, along the arm: past both corner
   fillets' tangent points (the kerb line of this arm against the neighbour's kerb line, filleted
-  with the corner radius — the same construction as `src/cjunction/geom.rs`
+  with the corner radius: the same construction as `src/cjunction/geom.rs`
   `Junction::plan()` uses, so the app's junction object never needs more than the reach given),
   past the crosswalk and stop line when there are any, +1 m; and at least far enough that the
   arm's whole band (roadway + sidewalks) clears every other arm's band.
@@ -153,7 +153,7 @@ Nothing is ever snapped, searched for nearby, cut back or bent afterwards.
   outlines overlap; every street left between two junctions is at least 4 m long between its
   arm ends.
 
-## Stage E — alignment (`align.rs`)
+## Stage E: alignment (`align.rs`)
 
 `align::fit(line, start: Option<Frame>, end: Option<Frame>, Fit) -> Vec<Seg>`.
 
@@ -167,7 +167,7 @@ Nothing is ever snapped, searched for nearby, cut back or bent afterwards.
   stays one straight; a bend is one arc (or straight-arc-straight); never a chain of tiny
   arcs turning back and forth. Pieces ≥ `min_piece` unless the street is shorter.
 
-## Stage F — checks (`check.rs`, `svg.rs`, `tests/realdata.rs`)
+## Stage F: checks (`check.rs`, `svg.rs`, `tests/realdata.rs`)
 
 `check::check(&Design) -> Vec<Issue>` finds every `IssueKind`. `tests/realdata.rs` designs
 every extract in `crates/roadnet/fixtures/` and **asserts zero issues of the kinds that must
@@ -177,7 +177,7 @@ never happen** (BrokenAxis, OffArm, Overlap, JunctionsOverlap, PathOnRoad, Wobbl
 junction outlines and arm ends, paths, props (lamps with their facing), and issues as red
 circles.
 
-## Stage G — props (`props.rs`)
+## Stage G: props (`props.rs`)
 
 `props::street_props(&Design, &Input) -> Vec<Prop>`; `props::sow(...)`; `Keepout`.
 
