@@ -14,7 +14,7 @@ pub fn tile_bytes(t: &TileDoc) -> Vec<u8> {
     let mut own = t.tile.clone();
     own.has_water = t.water.is_some();
     let mut out = TILE.to_vec();
-    section(&mut out, crate::doc::tile_text(&own).as_bytes());
+    section(&mut out, crate::detail::put(crate::doc::tile_text(&own), &t.detail).as_bytes());
     section(&mut out, &t.terrain.to_bytes());
     match t.water {
         Some(w) => {
@@ -41,6 +41,7 @@ pub fn tile_from(bytes: &[u8], chrono: Vec<Tile>) -> Option<TileDoc> {
     let mut r = Reader(bytes.strip_prefix(TILE)?);
     let text = std::str::from_utf8(r.section()?).ok()?;
     let tile = Tile::parse(&omsi_cfg::CfgFile::from_str("tile.map", text));
+    let detail = crate::detail::read(text);
     let terrain = Terrain::parse(r.section()?).ok().filter(|t| t.samples() == TERRAIN_SAMPLES)?;
     let water = match r.byte()? {
         1 => {
@@ -64,7 +65,7 @@ pub fn tile_from(bytes: &[u8], chrono: Vec<Tile>) -> Option<TileDoc> {
             _ => None,
         });
     }
-    Some(TileDoc { tile, terrain, masks, chrono, water, terrain_rev: next_rev(), mask_rev: next_rev(), content_rev: next_rev(), dirty: true })
+    Some(TileDoc { tile, detail, terrain, masks, chrono, water, terrain_rev: next_rev(), mask_rev: next_rev(), content_rev: next_rev(), dirty: true })
 }
 
 /// The global settings and the tile list, as `global.cfg` has them.

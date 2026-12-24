@@ -1392,6 +1392,8 @@ impl App {
                 // undo a change of the map nobody can see while the map is held)
                 if self.crossing_holds() {
                     self.crossing.undo();
+                } else if self.ed.classic_cancel() {
+                    // (OMSI classic: the thing still on the mouse is what is undone)
                 } else {
                     self.ed.undo();
                 }
@@ -1810,6 +1812,25 @@ impl App {
                 self.stream_set = None;
                 self.ed.toast(if on { tr("Only the tiles round the camera are loaded; more load as you go there", "Загружены только тайлы вокруг камеры; остальные подгружаются, когда вы туда доходите") } else { tr("All tiles are loaded", "Загружены все тайлы") }.to_string());
             }
+            Action::SetClassic(on) => {
+                self.set_classic(on);
+                self.ed.toast(if on {
+                    tr("OMSI classic: the tabs on the right work as in OMSI 2's editor. N new, R turn, G move, Ctrl docks; openMapper's own layout is under View", "OMSI classic: вкладки справа работают как в редакторе OMSI 2. N создать, R повернуть, G переместить, Ctrl пристыковать; собственный вид openMapper в меню «Вид»")
+                } else {
+                    tr("openMapper's own layout; OMSI classic is under View", "Собственный вид openMapper; OMSI classic в меню «Вид»")
+                });
+            }
+            Action::SetClassicAltView(on) => {
+                self.prefs.classic_alt_view = Some(on);
+                self.prefs.save();
+            }
+            Action::ClassicLoad { spline, directory } => self.classic_load(spline, directory),
+            Action::ClassicExport => self.classic_export(),
+            Action::ClassicTrip(name) => self.tt.open_trip(&name),
+            Action::ClassicSignalRoute(i) => match i {
+                Some(i) => self.signals.open_route(i),
+                None => self.signals.open = true,
+            },
             Action::SetOmsiControls(on) => {
                 self.prefs.omsi_controls = on;
                 self.prefs.keys_set = if on { "omsi" } else { "mapper" }.into();
@@ -1930,6 +1951,7 @@ impl App {
             Action::Guide => self.guide.open = !self.guide.open,
             Action::Multiplayer => self.collab.open = !self.collab.open,
             Action::MapHistory => self.ui.vcs.open = true,
+            Action::Updates if crate::updater::FORK => self.ed.toast(tr("This is the OMSI classic build: openMapper's updates would replace it, so they are off", "Это сборка OMSI classic: обновления openMapper заменили бы её, поэтому они выключены")),
             Action::Updates => self.updater.window = true,
             Action::Export => self.export(),
             Action::ToggleFavourite(rel) => {

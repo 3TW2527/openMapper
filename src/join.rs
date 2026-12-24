@@ -251,6 +251,11 @@ pub fn plan_to_point(start: DVec2, h_a: f64, end: DVec2, side: Side, min_radius:
     best.map(|(_, segs)| segs)
 }
 
+/// Every join of curves of just this radius: the four ways round it can turn at each end.
+pub fn with_radius(start: DVec2, h_a: f64, end: DVec2, h_b: f64, r: f64) -> Vec<Vec<Seg>> {
+    [(1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)].into_iter().filter_map(|(s0, s1)| build(start, h_a, end, h_b, r, s0, s1, Side::Auto)).collect()
+}
+
 /// The pieces of one radius `r` turning `s0` at the start and `s1` at the end (`+1` turns left
 /// as the maths has it, `-1` right): the start's circle and the end's joined by their common
 /// tangent - a straight along that tangent, and an arc on each circle.

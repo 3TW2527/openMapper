@@ -251,9 +251,10 @@ pub fn every_thing(doc: &Document) -> Vec<Sel> {
 }
 
 impl Editor {
-    /// A click or a box passes it by: it is hidden, locked or outside the cordon.
+    /// A click or a box passes it by: it is hidden, locked or outside the cordon, or not of
+    /// the kind the open tab of OMSI classic takes.
     pub fn passes_by(&self, s: Sel) -> bool {
-        self.view_marks.skips(s) || !self.cordon_keeps(s)
+        self.view_marks.skips(s) || !self.cordon_keeps(s) || self.classic_passes_by(s)
     }
 
     /// `s` is inside the cordon (everything is while there is none): an object by where it

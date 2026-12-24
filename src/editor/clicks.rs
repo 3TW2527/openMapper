@@ -136,6 +136,11 @@ impl Editor {
             }
             return;
         }
+        // (OMSI classic: a button of its panel waited for this click, or the open tab does
+        // something else with clicks than select)
+        if self.link_pick.is_none() && self.link_pick_many.is_none() && self.sample.is_none() && !self.cutting && !self.pick_mode && self.classic_press(assets) {
+            return;
+        }
         if let (Some((k, id)), Tool::Select) = (self.link_pick, self.tool) {
             self.link_pick = None;
             match self.hover {

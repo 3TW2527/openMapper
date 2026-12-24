@@ -63,6 +63,8 @@ pub struct TileDoc {
     /// The active chrono folders' patches of this tile, in order (read only: the game lays
     /// them over the tile, and so does the view; the tile itself is what is edited).
     pub chrono: Vec<Tile>,
+    /// The priorities of its objects that are not 0 (see `crate::detail`).
+    pub detail: crate::detail::Details,
     /// Its water (`[water]` and `tile.map.water`): the surface's height at the corners
     /// (0, 0), (300, 0), (0, 300), (300, 300).
     pub water: Option<[f32; 4]>,
@@ -98,6 +100,7 @@ impl TileDoc {
             // map from them, as on nearly every tile of the stock maps)
             tile: Tile { version: 14, has_terrain: true, variable_terrain_lightmap: true, ..Default::default() },
             chrono: Vec::new(),
+            detail: Default::default(),
             water: None,
             terrain,
             masks: Vec::new(),
@@ -422,7 +425,7 @@ impl Document {
     pub fn for_reading(&self) -> Document {
         Document {
             global: self.global.clone(),
-            tiles: self.tiles.iter().map(|(k, t)| (*k, TileDoc { tile: t.tile.clone(), terrain: t.terrain.clone(), masks: Vec::new(), chrono: Vec::new(), water: t.water, terrain_rev: t.terrain_rev, mask_rev: t.mask_rev, content_rev: t.content_rev, dirty: t.dirty })).collect(),
+            tiles: self.tiles.iter().map(|(k, t)| (*k, TileDoc { tile: t.tile.clone(), detail: t.detail.clone(), terrain: t.terrain.clone(), masks: Vec::new(), chrono: Vec::new(), water: t.water, terrain_rev: t.terrain_rev, mask_rev: t.mask_rev, content_rev: t.content_rev, dirty: t.dirty })).collect(),
             order: self.order.clone(),
             dir: self.dir.clone(),
             source: self.source.clone(),
@@ -1023,7 +1026,8 @@ pub(crate) fn load_tile(src_dir: &Path, global: &GlobalCfg, chrono_dirs: &[PathB
         Some(w) if w.count == 1 && w.values.len() >= 4 => [w.values[0], w.values[1], w.values[2], w.values[3]],
         _ => [-5.0; 4],
     });
-    Some(TileDoc { tile, chrono, water, terrain, masks, terrain_rev: next_rev(), mask_rev: next_rev(), content_rev: next_rev(), dirty: false })
+    let detail = omsi_cfg::vfs::read(&path).map(|b| crate::detail::read(&omsi_cfg::decode_text(&b))).unwrap_or_default();
+    Some(TileDoc { tile, detail, chrono, water, terrain, masks, terrain_rev: next_rev(), mask_rev: next_rev(), content_rev: next_rev(), dirty: false })
 }
 
 /// A painting mask from its `.dds` (or any picture), as alpha texels of `size` × `size`.

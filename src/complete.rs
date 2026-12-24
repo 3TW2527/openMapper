@@ -75,6 +75,11 @@ const MISS_DEG: f64 = 1e-3;
 /// The plan of the piece from `a` to `b`: straights and arcs leaving `a` the way out of it and
 /// arriving at `b` against the way out of it. None where none fits.
 pub fn plan(a: &End, b: &End) -> Option<Vec<Seg>> {
+    plan_within(a, b, None)
+}
+
+/// `plan` with no curve of a radius above `widest` (m), where one is given.
+pub fn plan_within(a: &End, b: &End, widest: Option<f64>) -> Option<Vec<Seg>> {
     let p = a.pos.truncate();
     let q = b.pos.truncate();
     let chord = (q - p).length();
@@ -99,6 +104,19 @@ pub fn plan(a: &End, b: &End) -> Option<Vec<Seg>> {
         if let Some(v) = crate::join::plan(p, a.heading, q, hq, crate::join::Side::Auto, r) {
             made.push(v);
         }
+    }
+    if let Some(r) = widest {
+        // (the curves as wide as allowed, then ever tighter ones for a gap too small for those;
+        // a way that goes round in a loop is no join)
+        for f in [1.0, 0.75, 0.5, 0.35, 0.25, 0.15, 0.1] {
+            if r * f >= crate::join::MIN_PIECE_RADIUS {
+                let of: Vec<Vec<Seg>> = crate::join::with_radius(p, a.heading, q, hq, r * f).into_iter().filter(arrives).filter(|v| roads::total_length(v) < chord * 2.0).collect();
+                if let Some(v) = crate::join::best(of, chord) {
+                    return Some(v);
+                }
+            }
+        }
+        made.retain(|v| v.iter().all(|s| s.radius.abs() <= r + 1e-6));
     }
     crate::join::best(made.into_iter().filter(arrives).collect(), chord)
 }
@@ -131,11 +149,16 @@ pub fn heights(pieces: &[Seg], a: &End, b: &End) -> Vec<(f64, f64)> {
 /// The new piece from `a` to `b` put into the map, of the type of `a`'s spline, its pieces
 /// linked to each other and to the two ends. Their keys, in order.
 pub fn lay(doc: &mut Document, a: &End, b: &End) -> Result<Vec<(TileKey, i64)>, &'static str> {
+    lay_within(doc, a, b, None)
+}
+
+/// `lay` with no curve of a radius above `widest` (m), where one is given.
+pub fn lay_within(doc: &mut Document, a: &End, b: &End, widest: Option<f64>) -> Result<Vec<(TileKey, i64)>, &'static str> {
     if (b.pos.truncate() - a.pos.truncate()).length() < 0.5 {
         return Err(tr("The two ends already meet", "Эти два конца уже сходятся"));
     }
     let template = doc.spline(a.key, a.id).cloned().ok_or(tr("Select the splines whose free ends are to be joined", "Выберите сплайны, свободные концы которых нужно соединить"))?;
-    let segs = plan(a, b).ok_or(tr("No piece of spline can join these two ends", "Никакой кусок сплайна не соединит эти два конца"))?;
+    let segs = plan_within(a, b, widest).ok_or(tr("No piece of spline can join these two ends", "Никакой кусок сплайна не соединит эти два конца"))?;
     let pieces = roads::split(&segs, 50.0);
     if pieces.iter().any(|p| !doc.tiles.contains_key(&tile_of(p.start))) {
         return Err(tr("The road leaves the map: add tiles there first", "Дорога выходит за карту: сначала добавьте тайлы"));
@@ -254,13 +277,20 @@ impl Editor {
             self.toast(tr("Select the splines whose free ends are to be joined", "Выберите сплайны, свободные концы которых нужно соединить"));
             return;
         };
+        self.complete_between(a, b, None);
+    }
+
+    /// The piece from one free end to another, as one step; no curve of it wider than
+    /// `widest`, where that is given.
+    pub fn complete_between(&mut self, a: End, b: End, widest: Option<f64>) {
+        let Some(doc) = self.doc.as_mut() else { return };
         self.history.begin(tr("Complete to", "Достроить до"));
         let keys: Vec<TileKey> = doc.tiles.keys().copied().collect();
         for k in keys {
             self.history.touch_tile(doc, k);
         }
         self.history.touch_global(doc);
-        match lay(doc, &a, &b) {
+        match lay_within(doc, &a, &b, widest) {
             Ok(_) => self.history.commit(),
             Err(e) => {
                 self.history.cancel();

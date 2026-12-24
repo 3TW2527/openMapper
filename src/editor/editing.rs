@@ -89,7 +89,8 @@ impl Editor {
         let curve = omsi_geometry::SplineCurve::from_map(&s, org);
         let start = curve.end_point();
         let heading = roads::norm_deg(curve.heading_at(s.length));
-        let length = s.length.clamp(8.0, 15.0);
+        // (OMSI classic: a piece as long as the one it goes on from, as OMSI 2's editor makes it)
+        let length = if self.classic.on { s.length } else { s.length.clamp(8.0, 15.0) };
         let radius = if s.radius.is_finite() { s.radius } else { 0.0 };
         let seg = Seg { start: start.truncate(), heading, length, radius };
         let nk = tile_of(start.truncate());

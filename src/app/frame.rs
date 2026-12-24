@@ -173,6 +173,15 @@ impl App {
         if self.ed.rot_dragging() {
             self.ed.rot_follow(self.mouse.pos, self.keys.shift);
         }
+        // (OMSI classic: a new thing follows the pointer, a selection gives its type)
+        self.ed.classic.centre = self.cam.target.truncate();
+        self.ed.classic.alt_view = self.classic_alt_view();
+        if let (true, Some(r)) = (self.ed.classic.on && self.ui.classic.links.roots.is_empty(), &self.roots) {
+            self.ui.classic.links.roots = vec![r.content.clone(), r.omsi.clone()];
+        }
+        if let Some(assets) = self.assets.as_mut() {
+            self.ed.classic_tick(assets, &self.lib);
+        }
         // (a grab: the selection follows the pointer, from where it was taken)
         if self.ed.grab.is_some() {
             if let Some(at) = self.ed.cursor {
@@ -541,7 +550,14 @@ impl App {
             g.egui_renderer.update_texture(&g.gpu.device, &g.gpu.queue, *id, delta);
         }
         let snap = self.ed.snap_settings();
-        if snap != self.prefs.snap {
+        if self.ed.classic.on {
+            // (OMSI classic keeps switches of its own)
+            if self.prefs.classic_snap != Some(snap) || self.prefs.classic != self.ed.classic.options {
+                self.prefs.classic_snap = Some(snap);
+                self.prefs.classic = self.ed.classic.options.clone();
+                self.prefs.save();
+            }
+        } else if snap != self.prefs.snap {
             self.prefs.snap = snap;
             self.prefs.save();
         }
@@ -578,6 +594,7 @@ impl App {
                 let t_x = Instant::now();
                 let mut extras = self.ed.extras(&self.cam, assets);
                 self.tt.overlay(&self.ed, &self.cam, &mut extras);
+                self.ui.classic.links.overlay(&self.ed, &self.cam, &mut extras);
                 self.cj.overlay(&self.cam, &mut extras);
                 extras.signal_preview = self.crossing.preview();
                 g.renderer.profile.add("extras", crate::render::profile::ms(t_x));

@@ -6036,3 +6036,104 @@ The pictures are loaded, the terrain heights are not:	圖片已載入，地形�
 junctions	路口
 roundabouts	環島
 Design check:	設計檢查：
+OMSI classic: the tabs on the right work as in OMSI 2's editor. N new, R turn, G move, Ctrl docks; openMapper's own layout is under View	OMSI classic：右側的分頁與 OMSI 2 編輯器的用法相同。N 新增、R 旋轉、G 移動、Ctrl 對接；openMapper 自己的介面可在 Extras 選單切換
+openMapper's own layout; OMSI classic is under View	openMapper 自己的介面；OMSI classic 在「檢視」選單中
+No types there: they have to lie in the OMSI 2 folder	那裡沒有類型：檔案必須位於 OMSI 2 資料夾內
+Types in the list:	清單中加入的類型：
+Click: select. N: new one of the type chosen. R: turn, G: move, click to finish. Ctrl: dock a spline (F9: its other end). Del: delete	點擊：選取。N：新增所選類型。R：旋轉，G：移動，點擊完成。Ctrl：對接 Spline（F9：換另一端）。Del：刪除
+Click a tile to go to it: the buttons work on the tile in the middle of the view	點擊圖塊即可前往：按鈕作用於畫面中央的圖塊
+Hold the left button: the chosen brush works on the ground	按住左鍵：以所選筆刷修改地面
+Choose what a click sets on the right, then click it in the view	先在右側選擇點擊要設定的項目，再到畫面中點擊
+Click splines to put them on the list or take them off	點擊 Spline 可加入清單或從清單移除
+Yellow: priority 1. Red: priority 2. A click does what is chosen on the right	黃色：優先級 1。紅色：優先級 2。點擊的作用由右側決定
+Click: select. The rest is in the tab on the right	點擊：選取。其餘功能在右側分頁
+Click the spline this one is to go on from (Esc: leave it)	點擊要讓此 Spline 接續的那條 Spline（Esc：取消）
+Click the object this end is to meet (Esc: leave it)	點擊此端要對齊的物件（Esc：取消）
+Click the spline to complete to, near the end meant (Esc: leave it)	點擊要連接到的 Spline，靠近目標端點（Esc：取消）
+Click the object it is to hang on (Esc: leave it)	點擊要掛上去的物件（Esc：取消）
+N makes a new object in the Objects tab and a new spline in the Splines tab	N 在 Objects 分頁新增物件，在 Splines 分頁新增 Spline
+Choose a type in the list, or click an object of it	請在清單選擇類型，或點擊一個該類型的物件
+Choose a type in the list, or click a spline of it	請在清單選擇類型，或點擊一條該類型的 Spline
+Point at the ground where the spline is to start	請指向 Spline 起點所在的地面
+Place	放置
+Ctrl docks the end of the spline	Ctrl 對接 Spline 的終點
+Ctrl docks the start of the spline	Ctrl 對接 Spline 的起點
+Nothing of the kind there: nothing changed	那裡沒有適合的對象：未作任何更改
+That spline goes on from this one: it cannot be its parent as well	那條 Spline 接在這條之後：不能同時作為它的前一段
+Both ends of that spline are taken	那條 Spline 的兩端都已連接
+Set New Parent	設定新的前一段
+Both ends of the selected spline are taken	所選 Spline 的兩端都已連接
+Align to object	對齊物件
+Other objects hang on this one: take them off first	有其他物件掛在此物件上：請先將它們取下
+Attach to object	掛到物件上
+Set priority	設定優先級
+Objects now of priority	已設為優先級
+One of its stops is not on the map	其中一個車站不在地圖上
+It has no paths	沒有任何路徑
+Not on the map: path segment	不在地圖上的路徑段：
+The paths do not join after segment	路徑在此段之後未相接：
+Its paths do not pass both stops	路徑沒有經過兩個車站
+No path there: click a lane of a road	那裡沒有路徑：請點擊道路的行車線
+The OMSI 2 folder is not known yet	尚未找到 OMSI 2 資料夾
+No link has an error	沒有出錯的連結
+Delete station link	刪除車站連結
+Choose a link above, or New: then click the start stop, the end stop and the paths between them in the view.	在上方選擇連結，或按 New：然後在畫面中依次點擊起點站、終點站及兩站之間的路徑。
+No way was found between the two stops	找不到兩站之間的路徑
+Edit station link	編輯車站連結
+Filter	篩選
+Choose type files to add to this list	選擇要加入此清單的類型檔案
+Every type of a folder	資料夾內的所有類型
+Load everything	載入全部
+Every type installed, until the program is closed	所有已安裝的類型，直到關閉程式
+N takes any type of the chosen one's folder	N 會從所選類型的資料夾中隨機取用
+Always everything	總是全部顯示
+The list shows every type installed. Off: those the map has and those loaded here	清單顯示所有已安裝的類型。關閉：只顯示地圖已使用的及在此載入的類型
+Nothing selected. N makes a new spline:	未選取任何項目。N 新增 Spline：
+Nothing selected. N makes a new object:	未選取任何項目。N 新增物件：
+Done automatically	自動處理
+More (openMapper)	更多（openMapper）
+There is no tile here	這裡沒有圖塊
+Nothing here: load types below	清單是空的：請用下方按鈕載入類型
+Off: everything stays the way you put it.	關閉：一切保持您放置的樣子。
+Pieces joined to a spline follow it	相連的 Spline 跟隨移動
+Make a junction where roads cross	道路相交處自動建立路口
+Make a switch where tracks part	軌道分岔處自動建立道岔
+Turn along the road beside it	沿旁邊的道路轉向
+A bus stop on both sides of the road	道路兩側都放置巴士站
+A signal head takes its light from the crossing beside it	紅綠燈自動連結旁邊的路口
+The ground under it made level at its height	將其下方地面整平至物件高度
+Click the object its lights and states come from (a signal head: its crossing)	點擊提供燈號與狀態的物件（紅綠燈：其路口）
+Object Properties (attached to a spline)	物件屬性（附於 Spline）
+Detach	分離
+Cut in the middle	從中間切開
+The tile in the middle of the view	畫面中央的圖塊
+Objects and splines on it:	此圖塊上的物件與 Spline：
+Delete it	刪除
+Keep it	保留
+Show the paths	顯示路徑
+Click one to edit its stops, its track and its times	點擊一項可編輯其車站、路線及時間
+Click splines in the view to put them on the list, again to take them off.	在畫面中點擊 Spline 可加入清單，再點一次可移除。
+A text file with the splines as a tile file (.map) has them	以圖塊檔（.map）格式記錄這些 Spline 的文字檔
+Click one to edit it: its track pieces, distant and next signal, signal state and speed limit	點擊一項可編輯：軌道段、預告訊號燈、下一訊號燈、訊號燈狀態及速限
+Opens the window with the routes: select a signal in the view, then New route there	開啟路線視窗：在畫面中選取訊號燈，然後在該視窗新增路線
+Objects of priority 0 are always drawn; those of 1 and 2 only from that object complexity in the game's options on.	優先級 0 的物件總是顯示；1 和 2 只有在遊戲選項的物件複雜度達到該級時才顯示。
+0 = Minimal	0 = 最低
+1 = Standard (yellow)	1 = 標準（黃色）
+2 = Full (red)	2 = 完整（紅色）
+A click	點擊時
+only selects	僅選取
+Selection direct: sets it	Selection direct：直接設定
+via Circle: sets all inside	via Circle：設定圓圈內全部
+Give them priority	將它們設為優先級
+Edit the events...	編輯事件…
+There an event is worked on: what is changed on the map then belongs to it (Chrono +), objects are taken off from its day on (Chrono -), and the map is shown as on any day.	在該視窗中處理事件：之後對地圖的更改屬於該事件（Chrono +），可從其日期起移除物件（Chrono -），並可檢視任何一天的地圖。
+Read the list again	重新讀取清單
+Its object is not on the map	它的物件不在地圖上
+Names	名稱
+Hide other objects	隱藏其他物件
+Hide splines	隱藏 Spline
+The right button turns the view, Shift with it zooms: no need to press the wheel	右鍵旋轉視角，按住 Shift 則縮放：無須按下滾輪
+Off: openMapper's own layout	關閉：openMapper 自己的介面
+OMSI classic	OMSI classic
+The editor laid out and worked as OMSI 2's own: its tabs on the right, its mouse and keys, nothing done by itself unless switched on	版面與操作方式與 OMSI 2 編輯器相同：右側分頁、相同的滑鼠與按鍵操作，除非開啟，否則不會自動處理任何事
+This is the OMSI classic build: openMapper's updates would replace it, so they are off	這是 OMSI classic 版本：openMapper 的更新會將它取代，因此已停用更新

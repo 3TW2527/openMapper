@@ -543,6 +543,22 @@ pub fn plan(tt: &mut Timetable, map_dir: &Path, order: &[TileKey]) -> Vec<Op> {
 }
 
 impl Timetable {
+    /// A station link set by hand: the one between `was` goes, `link` (if any) takes its
+    /// place, or that of the one there is between its own stops.
+    pub fn put_link(&mut self, was: Option<(i64, i64)>, link: Option<StnLink>) {
+        let at = was.and_then(|(a, b)| self.links.iter().position(|l| l.from_id == a && l.to_id == b));
+        if let Some(i) = at {
+            self.links.remove(i);
+        }
+        if let Some(l) = link {
+            self.links.retain(|x| !(x.from_id == l.from_id && x.to_id == l.to_id));
+            let i = at.unwrap_or(self.links.len()).min(self.links.len());
+            self.links.insert(i, l);
+        }
+        self.links_changed = true;
+        self.mark();
+    }
+
     /// (a number never given twice: undo puts an older timetable back, with its older count)
     pub(crate) fn mark(&mut self) {
         self.dirty = true;

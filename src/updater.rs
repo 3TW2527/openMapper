@@ -16,6 +16,9 @@ use crate::icons::{self, Icon};
 use crate::install::Prefs;
 use crate::theme::pal;
 
+/// This is a fork: openMapper's releases have no OMSI classic, and one installed over this
+/// program would take it away.
+pub const FORK: bool = true;
 const LATEST: &str = "https://api.github.com/repos/turbo-devv/openMapper/releases/latest";
 const PAGE: &str = "https://github.com/turbo-devv/openMapper/releases/latest";
 
@@ -85,7 +88,7 @@ impl Updater {
     /// Whether this run looks for updates by itself: not a development build, not a
     /// scripted run.
     fn automatic() -> bool {
-        std::env::var_os("OPENMAPPER_SHOT").is_none() && std::env::var_os("OPENMAPPER_NO_UPDATE").is_none() && (!cfg!(debug_assertions) || std::env::var_os("OPENMAPPER_UPDATE_CHECK").is_some())
+        !FORK && std::env::var_os("OPENMAPPER_SHOT").is_none() && std::env::var_os("OPENMAPPER_NO_UPDATE").is_none() && (!cfg!(debug_assertions) || std::env::var_os("OPENMAPPER_UPDATE_CHECK").is_some())
     }
 
     fn check(&mut self) {

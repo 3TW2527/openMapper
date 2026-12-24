@@ -103,7 +103,8 @@ pub fn merge(repo: &Repo, base: &Files, mine: &Files, theirs: &Files, choice: &B
             } else if Some(&merged) == tt.as_ref() && renumbered.is_empty() {
                 t.cloned().unwrap_or_default()
             } else {
-                put_tile(repo, merged)?
+                let read = |h: Option<&String>| -> anyhow::Result<crate::detail::Details> { Ok(h.map(|h| repo.get(h)).transpose()?.map(|b| crate::detail::read(&omsi_cfg::decode_text(&b))).unwrap_or_default()) };
+                put_tile(repo, merged, &crate::detail::merged(&read(b)?, &read(m)?, &read(t)?))?
             })
         } else if let (Some(mh), Some(th)) = (m, t)
             && is_text(rel, repo, [b, m, t])?
@@ -252,9 +253,9 @@ fn merge_tile(cx: &mut Ctx, rel: &str, k: TileKey, b: Option<&Tile>, m: &Tile, t
 }
 
 /// A merged tile written as openMapper writes a tile.
-fn put_tile(repo: &Repo, mut t: Tile) -> anyhow::Result<String> {
+fn put_tile(repo: &Repo, mut t: Tile, details: &crate::detail::Details) -> anyhow::Result<String> {
     crate::doc::save::as_version_14(&mut t, 1.0);
-    repo.put(&crate::doc::save::utf16(&crate::doc::tile_text(&t)))
+    repo.put(&crate::doc::save::utf16(&crate::detail::put(crate::doc::tile_text(&t), details)))
 }
 
 /// The lines of a text file (UTF-16 ones as UTF-8), each with its line end; whether it was UTF-16.

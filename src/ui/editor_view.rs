@@ -26,16 +26,30 @@ pub fn editor(root: &mut egui::Ui, st: &mut UiState, u: EditorUi, actions: &mut 
     // (the panels below fill in the help; the status bar shows last frame's)
     let help_line = st.status_help.take();
     status_bar(root, help_line, st, ed, &status);
-    egui::Panel::left("tool panel").resizable(true).default_size(290.0).size_range(240.0..=480.0).frame(panel_frame()).show(root, |ui| {
-        tool_panel(ui, st, ed, lib, thumbs, wanted, swatches, wanted_swatches, actions);
-    });
-    egui::Panel::right("properties").resizable(true).default_size(270.0).size_range(220.0..=420.0).frame(panel_frame()).show(root, |ui| {
-        // (a road's rows of objects can make it long; a row wider than the panel scrolls
-        // sideways instead of widening it: the map view shrank and slid away under the click)
-        egui::ScrollArea::both().id_salt("properties scroll").auto_shrink([false, false]).show(ui, |ui| {
-            properties(ui, st, ed, lib, actions);
+    if ed.classic.on {
+        // (openMapper's own way of drawing roads and placing things, chosen in the bar: its
+        // panel comes up beside it)
+        if matches!(ed.tool, Tool::Roads | Tool::Objects | Tool::Logic) {
+            egui::Panel::left("tool panel").resizable(true).default_size(290.0).size_range(240.0..=480.0).frame(panel_frame()).show(root, |ui| {
+                tool_panel(ui, st, ed, lib, thumbs, wanted, swatches, wanted_swatches, actions);
+            });
+        }
+        // (OMSI classic: one panel of tabs on the right, as OMSI 2's editor has)
+        egui::Panel::right("classic panel").resizable(true).default_size(351.0).size_range(300.0..=620.0).frame(panel_frame()).show(root, |ui| {
+            super::classic_panel::classic_panel(ui, st, ed, lib, swatches, wanted_swatches, actions);
         });
-    });
+    } else {
+        egui::Panel::left("tool panel").resizable(true).default_size(290.0).size_range(240.0..=480.0).frame(panel_frame()).show(root, |ui| {
+            tool_panel(ui, st, ed, lib, thumbs, wanted, swatches, wanted_swatches, actions);
+        });
+        egui::Panel::right("properties").resizable(true).default_size(270.0).size_range(220.0..=420.0).frame(panel_frame()).show(root, |ui| {
+            // (a road's rows of objects can make it long; a row wider than the panel scrolls
+            // sideways instead of widening it: the map view shrank and slid away under the click)
+            egui::ScrollArea::both().id_salt("properties scroll").auto_shrink([false, false]).show(ui, |ui| {
+                properties(ui, st, ed, lib, actions);
+            });
+        });
+    }
     let favourites = st.favourites.clone();
     st.assets.panel(root, ed, lib, thumbs, wanted, &favourites, texture_files, swatches, wanted_swatches, actions);
     let mut view = (egui::Rect::NOTHING, false);
@@ -98,442 +112,457 @@ pub(crate) fn let_time_run(st: &mut UiState, on: bool) {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn menu_bar(root: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, can_undo: bool, can_redo: bool, game_found: bool, prefs: &Prefs, actions: &mut Vec<Action>) {
-    // (the keys as the user set them, not the defaults)
-    use crate::controls::{key_text as key, Cmd};
     egui::Panel::top("menu").frame(Frame::new().fill(pal().bar).inner_margin(Margin::symmetric(6, 2))).show(root, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(tr("File", "Файл"), |ui| {
-                if menu_item(ui, Icon::NewFile, tr("New map…", "Новая карта…"), "", true) {
-                    st.new_map = Some(Default::default());
+            if ed.classic.on {
+                super::classic_panel::classic_menus(ui, st, ed, prefs, actions);
+                ui.menu_button("openMapper", |ui| own_menus(ui, st, ed, can_undo, can_redo, game_found, prefs, actions));
+            } else {
+                own_menus(ui, st, ed, can_undo, can_redo, game_found, prefs, actions);
+            }
+        });
+    });
+}
+
+/// openMapper's own menus.
+#[allow(clippy::too_many_arguments)]
+fn own_menus(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, can_undo: bool, can_redo: bool, game_found: bool, prefs: &Prefs, actions: &mut Vec<Action>) {
+    // (the keys as the user set them, not the defaults)
+    use crate::controls::{key_text as key, Cmd};
+    ui.menu_button(tr("File", "Файл"), |ui| {
+        if menu_item(ui, Icon::NewFile, tr("New map…", "Новая карта…"), "", true) {
+            st.new_map = Some(Default::default());
+        }
+        if menu_item(ui, Icon::Open, tr("Open map…", "Открыть карту…"), "", true) {
+            actions.push(Action::OpenDialog);
+        }
+        ui.menu_button(icons::labelled(Icon::Map, tr("Recent maps", "Недавние карты")), |ui| {
+            let recent: Vec<PathBuf> = prefs.recent.iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+            if recent.is_empty() {
+                ui.label(RichText::new(tr("(none)", "(нет)")).color(pal().text_dim));
+            }
+            for p in recent {
+                let name = p.parent().and_then(|d| d.file_name()).map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+                if ui.button(name).clicked() {
+                    actions.push(Action::Open(p));
                 }
-                if menu_item(ui, Icon::Open, tr("Open map…", "Открыть карту…"), "", true) {
-                    actions.push(Action::OpenDialog);
+            }
+        });
+        ui.separator();
+        if menu_item(ui, Icon::Save, tr("Save", "Сохранить"), &key(Cmd::Save), true) {
+            actions.push(Action::Save);
+        }
+        if menu_item(ui, Icon::Refresh, tr("Reload from disk", "Загрузить с диска"), "", ed.doc.as_ref().map(|d| !d.fresh).unwrap_or(false)) {
+            actions.push(Action::ReloadFromDisk);
+        }
+        // (how the map and the content follow other programs' changes: settings, kept
+        // out of the way of the commands)
+        ui.menu_button(icons::labelled(Icon::Update, tr("Reload automatically", "Автоперезагрузка")), |ui| {
+            let mut map_watch = !prefs.map_watch_off;
+            if check(ui, &mut map_watch, tr("Reload the map when its files change", "Перезагружать карту при изменении её файлов")).on_hover_text(tr("On: what another program (OMSI 2's editor, a tool) writes into the map's files is read in by itself, every two seconds. Off: the map stays as it is until you choose Reload from disk", "Включено: то, что другая программа (редактор OMSI 2, утилита) записала в файлы карты, подгружается само каждые две секунды. Выключено: карта остаётся как есть, пока вы не выберете «Загрузить с диска»")).clicked() {
+                actions.push(Action::SetMapWatch(map_watch));
+            }
+            let mut content_watch = !prefs.content_watch_off;
+            if check(ui, &mut content_watch, tr("Reload objects and textures when their files change", "Перезагружать объекты и текстуры при изменении их файлов")).on_hover_text(tr("On: objects, roads and textures added or changed in the content folder or the installation show in the catalogue and the view by themselves. Off: they are read when the map is opened again", "Включено: объекты, дороги и текстуры, добавленные или изменённые в папке контента или в установке, сами появляются в каталоге и на виде. Выключено: они читаются при следующем открытии карты")).clicked() {
+                actions.push(Action::SetContentWatch(content_watch));
+            }
+        });
+        // (two kinds of going back: the files the last saves replaced, and every version kept)
+        if ui.button(icons::labelled(Icon::Backup, tr("Earlier versions…", "Прошлые версии…"))).on_hover_text(tr("The files each of the last 10 saves replaced: put the map back as it was before one of them", "Файлы, заменённые каждым из 10 последних сохранений: вернуть карту к виду до одного из них")).clicked() {
+            st.versions_open = true;
+        }
+        if ui.button(icons::labelled(Icon::History, tr("History and branches…", "История и ветки…"))).on_hover_text(tr("Every version the map was saved as: what changed, branches, merging, proposals", "Все сохранённые версии карты: что изменилось, ветки, слияние, предложения")).clicked() {
+            st.vcs.open = true;
+        }
+        ui.separator();
+        if menu_item(ui, Icon::Import, tr("Import assets…", "Импорт ассетов…"), "", true) {
+            actions.push(Action::Import);
+        }
+        if menu_item(ui, Icon::Share, tr("Export map for sharing…", "Экспорт карты для обмена…"), "", true) {
+            actions.push(Action::Export);
+        }
+        if menu_item(ui, Icon::UploadFile, tr("Export a plan of the map…", "Экспорт плана карты…"), "", true) {
+            actions.push(Action::ExportPlan);
+        }
+        if menu_item(ui, Icon::People, tr("Multiplayer…", "Совместная правка…"), "", true) {
+            actions.push(Action::Multiplayer);
+        }
+        ui.separator();
+        if menu_item(ui, Icon::Settings, tr("Settings…", "Настройки…"), &key(Cmd::Settings), true) {
+            st.help_open = true;
+        }
+        ui.separator();
+        if menu_item(ui, Icon::Close, tr("Close map", "Закрыть карту"), "", true) {
+            actions.push(Action::Close);
+        }
+        if menu_item(ui, Icon::Logout, tr("Quit", "Выход"), "", true) {
+            actions.push(Action::Quit);
+        }
+    });
+    ui.menu_button(tr("Edit", "Правка"), |ui| {
+        let undo = match ed.history.undo_label() {
+            Some(l) => format!("{} «{l}»", tr("Undo", "Отменить")),
+            None => tr("Undo", "Отменить").to_string(),
+        };
+        if menu_item(ui, Icon::Undo, &undo, &key(Cmd::Undo), can_undo) {
+            actions.push(Action::Undo);
+        }
+        if menu_item(ui, Icon::Redo, tr("Redo", "Повторить"), &key(Cmd::Redo), can_redo) {
+            actions.push(Action::Redo);
+        }
+        if menu_item(ui, Icon::History, tr("Edit history…", "История правок…"), "", true) {
+            st.history_open = true;
+        }
+        ui.separator();
+        let any = ed.selected.is_some();
+        if menu_item(ui, Icon::Cut, tr("Cut", "Вырезать"), &key(Cmd::Cut), any) {
+            actions.push(Action::Cut);
+        }
+        if menu_item(ui, Icon::Copy, tr("Copy", "Копировать"), &key(Cmd::Copy), any) {
+            actions.push(Action::Copy);
+        }
+        if menu_item(ui, Icon::Paste, tr("Paste", "Вставить"), &key(Cmd::Paste), ed.clip.is_some()) {
+            actions.push(Action::Paste);
+        }
+        if menu_item(ui, Icon::Duplicate, tr("Duplicate", "Дублировать"), &key(Cmd::Duplicate), any) {
+            actions.push(Action::Duplicate);
+        }
+        crate::ui_hammer::edit_menu(ui, &mut st.hammer, ed);
+        ui.separator();
+        if menu_item(ui, Icon::SelectAll, tr("Select all", "Выбрать всё"), &key(Cmd::SelectAll), true) {
+            actions.push(Action::SelectAll);
+        }
+        if menu_item(ui, Icon::Search, tr("Find in map…", "Поиск по карте…"), &key(Cmd::Find), true) {
+            st.find.show();
+        }
+        if menu_item(ui, Icon::Command, tr("Search for a command…", "Поиск команды…"), &key(Cmd::Commands), true) {
+            st.palette.show();
+        }
+        ui.separator();
+        if menu_item(ui, Icon::Delete, tr("Delete", "Удалить"), &key(Cmd::Delete), ed.selected.is_some()) {
+            ed.delete_selected();
+        }
+        if menu_item(ui, Icon::Deselect, tr("Deselect", "Снять выделение"), "Esc", ed.selected.is_some()) {
+            ed.select(None);
+        }
+    });
+    ui.menu_button(tr("View", "Вид"), |ui| {
+        check(ui, &mut ed.show_grid, icons::labelled(Icon::Tiles, tr("Tile grid", "Сетка тайлов")));
+        let icon = if ed.show_technical { Icon::Visible } else { Icon::Hidden };
+        check(ui, &mut ed.show_technical, icons::labelled(icon, tr("What the game does not show", "То, чего не видно в игре")));
+        check(ui, &mut ed.show_lanes, icons::labelled(Icon::Route, tr("AI lanes", "Полосы ИИ")));
+        check(ui, &mut ed.show_names, icons::labelled(Icon::Label, tr("Names of stops and start points", "Названия остановок и точек старта")));
+        crate::ui_contours::view_menu(ui, &mut ed.contours);
+        crate::ui_hammer::view_menu(ui, ed);
+        ui.menu_button(icons::labelled(Icon::Layers, tr("Show", "Показывать")), |ui| {
+            // (what is hidden cannot be clicked either: handy in a dense town)
+            for (i, name, icon) in [(0, tr("Trees", "Деревья"), Icon::Tree), (1, tr("Objects", "Объекты"), Icon::Building), (2, tr("Roads and splines", "Дороги и сплайны"), Icon::Road)] {
+                let mut on = !ed.hide[i];
+                if check(ui, &mut on, icons::labelled(icon, name)).changed() {
+                    ed.hide[i] = !on;
                 }
-                ui.menu_button(icons::labelled(Icon::Map, tr("Recent maps", "Недавние карты")), |ui| {
-                    let recent: Vec<PathBuf> = prefs.recent.iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
-                    if recent.is_empty() {
-                        ui.label(RichText::new(tr("(none)", "(нет)")).color(pal().text_dim));
-                    }
-                    for p in recent {
-                        let name = p.parent().and_then(|d| d.file_name()).map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-                        if ui.button(name).clicked() {
-                            actions.push(Action::Open(p));
-                        }
-                    }
-                });
-                ui.separator();
-                if menu_item(ui, Icon::Save, tr("Save", "Сохранить"), &key(Cmd::Save), true) {
-                    actions.push(Action::Save);
-                }
-                if menu_item(ui, Icon::Refresh, tr("Reload from disk", "Загрузить с диска"), "", ed.doc.as_ref().map(|d| !d.fresh).unwrap_or(false)) {
-                    actions.push(Action::ReloadFromDisk);
-                }
-                // (how the map and the content follow other programs' changes: settings, kept
-                // out of the way of the commands)
-                ui.menu_button(icons::labelled(Icon::Update, tr("Reload automatically", "Автоперезагрузка")), |ui| {
-                    let mut map_watch = !prefs.map_watch_off;
-                    if check(ui, &mut map_watch, tr("Reload the map when its files change", "Перезагружать карту при изменении её файлов")).on_hover_text(tr("On: what another program (OMSI 2's editor, a tool) writes into the map's files is read in by itself, every two seconds. Off: the map stays as it is until you choose Reload from disk", "Включено: то, что другая программа (редактор OMSI 2, утилита) записала в файлы карты, подгружается само каждые две секунды. Выключено: карта остаётся как есть, пока вы не выберете «Загрузить с диска»")).clicked() {
-                        actions.push(Action::SetMapWatch(map_watch));
-                    }
-                    let mut content_watch = !prefs.content_watch_off;
-                    if check(ui, &mut content_watch, tr("Reload objects and textures when their files change", "Перезагружать объекты и текстуры при изменении их файлов")).on_hover_text(tr("On: objects, roads and textures added or changed in the content folder or the installation show in the catalogue and the view by themselves. Off: they are read when the map is opened again", "Включено: объекты, дороги и текстуры, добавленные или изменённые в папке контента или в установке, сами появляются в каталоге и на виде. Выключено: они читаются при следующем открытии карты")).clicked() {
-                        actions.push(Action::SetContentWatch(content_watch));
-                    }
-                });
-                // (two kinds of going back: the files the last saves replaced, and every version kept)
-                if ui.button(icons::labelled(Icon::Backup, tr("Earlier versions…", "Прошлые версии…"))).on_hover_text(tr("The files each of the last 10 saves replaced: put the map back as it was before one of them", "Файлы, заменённые каждым из 10 последних сохранений: вернуть карту к виду до одного из них")).clicked() {
-                    st.versions_open = true;
-                }
-                if ui.button(icons::labelled(Icon::History, tr("History and branches…", "История и ветки…"))).on_hover_text(tr("Every version the map was saved as: what changed, branches, merging, proposals", "Все сохранённые версии карты: что изменилось, ветки, слияние, предложения")).clicked() {
-                    st.vcs.open = true;
-                }
-                ui.separator();
-                if menu_item(ui, Icon::Import, tr("Import assets…", "Импорт ассетов…"), "", true) {
-                    actions.push(Action::Import);
-                }
-                if menu_item(ui, Icon::Share, tr("Export map for sharing…", "Экспорт карты для обмена…"), "", true) {
-                    actions.push(Action::Export);
-                }
-                if menu_item(ui, Icon::UploadFile, tr("Export a plan of the map…", "Экспорт плана карты…"), "", true) {
-                    actions.push(Action::ExportPlan);
-                }
-                if menu_item(ui, Icon::People, tr("Multiplayer…", "Совместная правка…"), "", true) {
-                    actions.push(Action::Multiplayer);
-                }
-                ui.separator();
-                if menu_item(ui, Icon::Settings, tr("Settings…", "Настройки…"), &key(Cmd::Settings), true) {
-                    st.help_open = true;
-                }
-                ui.separator();
-                if menu_item(ui, Icon::Close, tr("Close map", "Закрыть карту"), "", true) {
-                    actions.push(Action::Close);
-                }
-                if menu_item(ui, Icon::Logout, tr("Quit", "Выход"), "", true) {
-                    actions.push(Action::Quit);
-                }
-            });
-            ui.menu_button(tr("Edit", "Правка"), |ui| {
-                let undo = match ed.history.undo_label() {
-                    Some(l) => format!("{} «{l}»", tr("Undo", "Отменить")),
-                    None => tr("Undo", "Отменить").to_string(),
-                };
-                if menu_item(ui, Icon::Undo, &undo, &key(Cmd::Undo), can_undo) {
-                    actions.push(Action::Undo);
-                }
-                if menu_item(ui, Icon::Redo, tr("Redo", "Повторить"), &key(Cmd::Redo), can_redo) {
-                    actions.push(Action::Redo);
-                }
-                if menu_item(ui, Icon::History, tr("Edit history…", "История правок…"), "", true) {
-                    st.history_open = true;
-                }
-                ui.separator();
-                let any = ed.selected.is_some();
-                if menu_item(ui, Icon::Cut, tr("Cut", "Вырезать"), &key(Cmd::Cut), any) {
-                    actions.push(Action::Cut);
-                }
-                if menu_item(ui, Icon::Copy, tr("Copy", "Копировать"), &key(Cmd::Copy), any) {
-                    actions.push(Action::Copy);
-                }
-                if menu_item(ui, Icon::Paste, tr("Paste", "Вставить"), &key(Cmd::Paste), ed.clip.is_some()) {
-                    actions.push(Action::Paste);
-                }
-                if menu_item(ui, Icon::Duplicate, tr("Duplicate", "Дублировать"), &key(Cmd::Duplicate), any) {
-                    actions.push(Action::Duplicate);
-                }
-                crate::ui_hammer::edit_menu(ui, &mut st.hammer, ed);
-                ui.separator();
-                if menu_item(ui, Icon::SelectAll, tr("Select all", "Выбрать всё"), &key(Cmd::SelectAll), true) {
-                    actions.push(Action::SelectAll);
-                }
-                if menu_item(ui, Icon::Search, tr("Find in map…", "Поиск по карте…"), &key(Cmd::Find), true) {
-                    st.find.show();
-                }
-                if menu_item(ui, Icon::Command, tr("Search for a command…", "Поиск команды…"), &key(Cmd::Commands), true) {
-                    st.palette.show();
-                }
-                ui.separator();
-                if menu_item(ui, Icon::Delete, tr("Delete", "Удалить"), &key(Cmd::Delete), ed.selected.is_some()) {
-                    ed.delete_selected();
-                }
-                if menu_item(ui, Icon::Deselect, tr("Deselect", "Снять выделение"), "Esc", ed.selected.is_some()) {
-                    ed.select(None);
-                }
-            });
-            ui.menu_button(tr("View", "Вид"), |ui| {
-                check(ui, &mut ed.show_grid, icons::labelled(Icon::Tiles, tr("Tile grid", "Сетка тайлов")));
-                let icon = if ed.show_technical { Icon::Visible } else { Icon::Hidden };
-                check(ui, &mut ed.show_technical, icons::labelled(icon, tr("What the game does not show", "То, чего не видно в игре")));
-                check(ui, &mut ed.show_lanes, icons::labelled(Icon::Route, tr("AI lanes", "Полосы ИИ")));
-                check(ui, &mut ed.show_names, icons::labelled(Icon::Label, tr("Names of stops and start points", "Названия остановок и точек старта")));
-                crate::ui_contours::view_menu(ui, &mut ed.contours);
-                crate::ui_hammer::view_menu(ui, ed);
-                ui.menu_button(icons::labelled(Icon::Layers, tr("Show", "Показывать")), |ui| {
-                    // (what is hidden cannot be clicked either: handy in a dense town)
-                    for (i, name, icon) in [(0, tr("Trees", "Деревья"), Icon::Tree), (1, tr("Objects", "Объекты"), Icon::Building), (2, tr("Roads and splines", "Дороги и сплайны"), Icon::Road)] {
-                        let mut on = !ed.hide[i];
-                        if check(ui, &mut on, icons::labelled(icon, name)).changed() {
-                            ed.hide[i] = !on;
-                        }
-                    }
-                });
-                crate::ui_geo::view_menu(ui, &mut st.geo);
-                ui.separator();
-                check(ui, &mut st.minimap.open, icons::labelled(Icon::Map, &format!("{}{}", tr("Overview map", "Обзорная карта"), crate::controls::key_hint(Cmd::Overview))));
-                check(ui, &mut st.assets.open, icons::labelled(Icon::Assets, &format!("{}{}", tr("Assets", "Ассеты"), crate::controls::key_hint(Cmd::Assets))));
-                if menu_item(ui, Icon::Bookmark, tr("Saved views…", "Сохранённые виды…"), "Ctrl+1…9", true) {
-                    st.views.open = !st.views.open;
-                }
-                if menu_item(ui, Icon::Focus, tr("Go to selection", "К выделенному"), &key(Cmd::Focus), ed.selected.is_some()) {
-                    actions.push(Action::FocusSelection);
-                }
-                if menu_item(ui, Icon::Camera, tr("Save a picture of the view", "Сохранить картинку вида"), &key(Cmd::Picture), true) {
-                    actions.push(Action::ViewPicture);
-                }
-                // (the windows come back where they were left; this is the way out for one
-                // left somewhere awkward)
-                if menu_item(ui, Icon::Restart, tr("Put the windows back in their first places", "Вернуть окна на исходные места"), "", true) {
-                    ui.ctx().memory_mut(|m| m.reset_areas());
-                }
-                ui.separator();
-                ui.menu_button(icons::labelled(Icon::Sun, tr("Time of day", "Время суток")), |ui| {
-                    if radio(ui, st.daytime.is_none(), tr("Plain day (as the game by day)", "Обычный день (как в игре днём)")).clicked() {
-                        st.daytime = None;
-                        st.time_flows = false;
-                    }
-                    if radio(ui, st.daytime.is_some(), tr("At an hour", "В заданный час")).clicked() && st.daytime.is_none() {
-                        st.daytime = Some(18.0);
-                    }
-                    // (the clock is offered in both modes: in Plain day there is no hour to run
-                    // from, so ticking it starts one at noon - a checkbox that did nothing
-                    // would be a trap)
-                    let label = if st.daytime.is_none() {
-                        tr("Let time run (starts the clock at 12:00)", "Пусть время идёт (часы с 12:00)")
-                    } else {
-                        tr("Let time run", "Пусть время идёт")
+            }
+        });
+        crate::ui_geo::view_menu(ui, &mut st.geo);
+        ui.separator();
+        check(ui, &mut st.minimap.open, icons::labelled(Icon::Map, &format!("{}{}", tr("Overview map", "Обзорная карта"), crate::controls::key_hint(Cmd::Overview))));
+        check(ui, &mut st.assets.open, icons::labelled(Icon::Assets, &format!("{}{}", tr("Assets", "Ассеты"), crate::controls::key_hint(Cmd::Assets))));
+        if menu_item(ui, Icon::Bookmark, tr("Saved views…", "Сохранённые виды…"), "Ctrl+1…9", true) {
+            st.views.open = !st.views.open;
+        }
+        if menu_item(ui, Icon::Focus, tr("Go to selection", "К выделенному"), &key(Cmd::Focus), ed.selected.is_some()) {
+            actions.push(Action::FocusSelection);
+        }
+        if menu_item(ui, Icon::Camera, tr("Save a picture of the view", "Сохранить картинку вида"), &key(Cmd::Picture), true) {
+            actions.push(Action::ViewPicture);
+        }
+        // (the windows come back where they were left; this is the way out for one
+        // left somewhere awkward)
+        if menu_item(ui, Icon::Restart, tr("Put the windows back in their first places", "Вернуть окна на исходные места"), "", true) {
+            ui.ctx().memory_mut(|m| m.reset_areas());
+        }
+        ui.separator();
+        ui.menu_button(icons::labelled(Icon::Sun, tr("Time of day", "Время суток")), |ui| {
+            if radio(ui, st.daytime.is_none(), tr("Plain day (as the game by day)", "Обычный день (как в игре днём)")).clicked() {
+                st.daytime = None;
+                st.time_flows = false;
+            }
+            if radio(ui, st.daytime.is_some(), tr("At an hour", "В заданный час")).clicked() && st.daytime.is_none() {
+                st.daytime = Some(18.0);
+            }
+            // (the clock is offered in both modes: in Plain day there is no hour to run
+            // from, so ticking it starts one at noon - a checkbox that did nothing
+            // would be a trap)
+            let label = if st.daytime.is_none() {
+                tr("Let time run (starts the clock at 12:00)", "Пусть время идёт (часы с 12:00)")
+            } else {
+                tr("Let time run", "Пусть время идёт")
+            };
+            let changed = check(ui, &mut st.time_flows, label)
+                .on_hover_text(tr("The hour moves on while the editor is running, and the lamps of the shops and streets come on at dusk; ticking this in Plain day starts the clock at noon", "Час идёт, пока работает редактор, и на закате загораются лампы витрин и улиц; если включить это в обычном дне, часы начнут идти с полудня"))
+                .changed();
+            if changed {
+                let_time_run(st, st.time_flows);
+            }
+            // (the speeds are for testing: the multiplier runs both clocks - the sun's
+            // day while the clock flows, and the lamps' programs - at 1x as before, so
+            // the normal case is untouched)
+            ui.separator();
+            ui.label(RichText::new(tr("Speed, for testing (the sun and the lamps' cycle)", "Скорость, для проверки (солнце и цикл светофоров)")).small().color(pal().text_dim));
+            ui.horizontal(|ui| {
+                for speed in crate::render::daylight::SPEEDS {
+                    let hint = match speed as u32 {
+                        1 => tr("Normal: a minute of the map a second", "Обычная: минута карты в секунду"),
+                        5 => tr("Five times as fast: an 82 s cycle of the lamps in 16 s", "В пять раз быстрее: цикл светофоров 82 с за 16 с"),
+                        _ => tr("An hour of the map a second, the lamps' cycle in a second or two", "Час карты в секунду, цикл светофоров за секунду-две"),
                     };
-                    let changed = check(ui, &mut st.time_flows, label)
-                        .on_hover_text(tr("The hour moves on while the editor is running, and the lamps of the shops and streets come on at dusk; ticking this in Plain day starts the clock at noon", "Час идёт, пока работает редактор, и на закате загораются лампы витрин и улиц; если включить это в обычном дне, часы начнут идти с полудня"))
-                        .changed();
-                    if changed {
-                        let_time_run(st, st.time_flows);
+                    if radio(ui, (st.time_speed - speed).abs() < f32::EPSILON, format!("{}x", speed as u32)).on_hover_text(hint).clicked() {
+                        st.time_speed = speed;
                     }
-                    // (the speeds are for testing: the multiplier runs both clocks - the sun's
-                    // day while the clock flows, and the lamps' programs - at 1x as before, so
-                    // the normal case is untouched)
-                    ui.separator();
-                    ui.label(RichText::new(tr("Speed, for testing (the sun and the lamps' cycle)", "Скорость, для проверки (солнце и цикл светофоров)")).small().color(pal().text_dim));
-                    ui.horizontal(|ui| {
-                        for speed in crate::render::daylight::SPEEDS {
-                            let hint = match speed as u32 {
-                                1 => tr("Normal: a minute of the map a second", "Обычная: минута карты в секунду"),
-                                5 => tr("Five times as fast: an 82 s cycle of the lamps in 16 s", "В пять раз быстрее: цикл светофоров 82 с за 16 с"),
-                                _ => tr("An hour of the map a second, the lamps' cycle in a second or two", "Час карты в секунду, цикл светофоров за секунду-две"),
-                            };
-                            if radio(ui, (st.time_speed - speed).abs() < f32::EPSILON, format!("{}x", speed as u32)).on_hover_text(hint).clicked() {
-                                st.time_speed = speed;
-                            }
-                        }
-                    });
-                    if let Some(mut h) = st.daytime {
-                        let r = ui.add(egui::Slider::new(&mut h, 0.0..=24.0).step_by(0.25).custom_formatter(|v, _| crate::render::daylight::clock_text(v as f32)));
-                        r.on_hover_text(tr("Where the sun stands then, today, at the map's place (Map > Calendar and place); by night the moon", "Где тогда стоит солнце, сегодня, в месте карты (Карта > Календарь и место); ночью луна"));
-                        st.daytime = Some(h);
-                    }
-                });
-                ui.menu_button(icons::labelled(Icon::Season, tr("Season", "Время года")), |ui| {
-                    // (the texture folders OMSI keeps for them)
-                    let seasons: [(Option<&'static str>, &str); 6] = [
-                        (None, tr("Summer", "Лето")),
-                        (Some("SummerDry"), tr("Dry summer", "Сухое лето")),
-                        (Some("Spring"), tr("Spring", "Весна")),
-                        (Some("Fall"), tr("Autumn", "Осень")),
-                        (Some("Winter"), tr("Winter", "Зима")),
-                        (Some("WinterSnow"), tr("Snow", "Снег")),
-                    ];
-                    for (f, name) in seasons {
-                        if radio(ui, st.season == f, name).clicked() && st.season != f {
-                            actions.push(Action::SetSeason(f));
-                        }
-                    }
-                });
-                ui.separator();
-                lang_menu(ui, actions);
-                ui.menu_button(icons::labelled(Icon::Video, tr("Camera", "Камера")), |ui| {
-                    let unity = prefs.camera != "map";
-                    if radio(ui, unity, tr("Unity: right button looks round and W A S D fly, middle pans, Alt orbits", "Unity: правая кнопка оглядывает и W A S D летят, средняя двигает, Alt вращает")).clicked() {
-                        actions.push(Action::SetCamera("fly".into()));
-                    }
-                    if radio(ui, !unity, tr("Map editor: right button looks round and W A S D fly (Q down, E up), middle pans, the wheel zooms to the cursor, drag moves the map", "Редактор карт: правая кнопка оглядывает и W A S D летят (Q вниз, E вверх), средняя двигает, колесо приближает к курсору, перетаскивание двигает карту")).clicked() {
-                        actions.push(Action::SetCamera("map".into()));
-                    }
-                });
-                ui.menu_button(icons::labelled(Icon::Keyboard, tr("Keys of other programs", "Клавиши других программ")), |ui| {
-                    let mut on = prefs.omsi_controls;
-                    if check(ui, &mut on, tr("OMSI 2's editor: mouse and keys", "Редактор OMSI 2: мышь и клавиши")).on_hover_text(format!("{}
+                }
+            });
+            if let Some(mut h) = st.daytime {
+                let r = ui.add(egui::Slider::new(&mut h, 0.0..=24.0).step_by(0.25).custom_formatter(|v, _| crate::render::daylight::clock_text(v as f32)));
+                r.on_hover_text(tr("Where the sun stands then, today, at the map's place (Map > Calendar and place); by night the moon", "Где тогда стоит солнце, сегодня, в месте карты (Карта > Календарь и место); ночью луна"));
+                st.daytime = Some(h);
+            }
+        });
+        ui.menu_button(icons::labelled(Icon::Season, tr("Season", "Время года")), |ui| {
+            // (the texture folders OMSI keeps for them)
+            let seasons: [(Option<&'static str>, &str); 6] = [
+                (None, tr("Summer", "Лето")),
+                (Some("SummerDry"), tr("Dry summer", "Сухое лето")),
+                (Some("Spring"), tr("Spring", "Весна")),
+                (Some("Fall"), tr("Autumn", "Осень")),
+                (Some("Winter"), tr("Winter", "Зима")),
+                (Some("WinterSnow"), tr("Snow", "Снег")),
+            ];
+            for (f, name) in seasons {
+                if radio(ui, st.season == f, name).clicked() && st.season != f {
+                    actions.push(Action::SetSeason(f));
+                }
+            }
+        });
+        ui.separator();
+        lang_menu(ui, actions);
+        ui.menu_button(icons::labelled(Icon::Video, tr("Camera", "Камера")), |ui| {
+            let unity = prefs.camera != "map";
+            if radio(ui, unity, tr("Unity: right button looks round and W A S D fly, middle pans, Alt orbits", "Unity: правая кнопка оглядывает и W A S D летят, средняя двигает, Alt вращает")).clicked() {
+                actions.push(Action::SetCamera("fly".into()));
+            }
+            if radio(ui, !unity, tr("Map editor: right button looks round and W A S D fly (Q down, E up), middle pans, the wheel zooms to the cursor, drag moves the map", "Редактор карт: правая кнопка оглядывает и W A S D летят (Q вниз, E вверх), средняя двигает, колесо приближает к курсору, перетаскивание двигает карту")).clicked() {
+                actions.push(Action::SetCamera("map".into()));
+            }
+        });
+        let mut classic = ed.classic.on;
+        if check(ui, &mut classic, icons::labelled(Icon::Layers, tr("OMSI classic", "OMSI classic"))).on_hover_text(tr("The editor laid out and worked as OMSI 2's own: its tabs on the right, its mouse and keys, nothing done by itself unless switched on", "Редактор устроен и работает как в самой OMSI 2: её вкладки справа, её мышь и клавиши, ничего не делается само, пока не включено")).changed() {
+            actions.push(Action::SetClassic(classic));
+        }
+        ui.menu_button(icons::labelled(Icon::Keyboard, tr("Keys of other programs", "Клавиши других программ")), |ui| {
+            let mut on = prefs.omsi_controls;
+            if check(ui, &mut on, tr("OMSI 2's editor: mouse and keys", "Редактор OMSI 2: мышь и клавиши")).on_hover_text(format!("{}
 
 {}", tr("Off by default. The middle button turns the view, the right button held and moved up and down zooms, a right click on the ground goes there (Shift + right click: the menu), the arrows move the camera, the wheel zooms", "Выключено по умолчанию. Средняя кнопка вращает вид, правая кнопка с движением вверх-вниз приближает, правый клик по земле переходит туда (Shift + правый клик: меню), стрелки двигают камеру, колесо приближает"), tr("Its keys too: G moves the selection, R turns it, N makes a new object, Enter confirms, Del deletes, the tile grid is on Shift+G", "И его клавиши: G двигает выделенное, R поворачивает, N создаёт объект, Enter подтверждает, Del удаляет, сетка тайлов на Shift+G"))).clicked() {
-                        actions.push(Action::SetOmsiControls(on));
-                    }
-                    let mut b = crate::controls::Preset::of(&prefs.keys_set, prefs.omsi_controls) == crate::controls::Preset::Blender;
-                    if check(ui, &mut b, tr("Blender's keys", "Клавиши Blender")).on_hover_text(tr("G moves the selection, Shift+S scales it, X deletes, Tab edits the mesh, Shift+A adds an object, Shift+D duplicates, F3 searches, Numpad 7 looks straight down. W A S D and Q E move the camera as they always do; the mouse as openMapper's own", "G двигает выделенное, Shift+S масштабирует, X удаляет, Tab правит меш, Shift+A добавляет объект, Shift+D дублирует, F3 ищет, Num 7 смотрит сверху. W A S D и Q E двигают камеру, как всегда; мышь как у openMapper")).clicked() {
-                        actions.push(Action::SetKeySet(if b { crate::controls::Preset::Blender } else { crate::controls::Preset::Mapper }));
-                    }
-                });
-                ui.separator();
-                let streaming = prefs.tile_streaming == Some(true);
-                let mut all_at_once = !streaming;
-                if check(ui, &mut all_at_once, icons::labelled(Icon::Layers, tr("Load all tiles at once", "Загружать все тайлы сразу"))).on_hover_text(tr("Off: only the tiles round the camera are loaded, as in OMSI 2's editor, and more load as you go there", "Выключено: загружаются только тайлы вокруг камеры, как в редакторе OMSI 2, остальные подгружаются, когда вы туда доходите")).clicked() {
-                    actions.push(Action::SetTileStreaming(!all_at_once));
-                }
-                ui.menu_button(icons::labelled(Icon::Tiles, tr("Tiles loaded at once", "Тайлов загружено сразу")), |ui| {
-                    let now = if prefs.stream_tiles == 0 { 100 } else { prefs.stream_tiles };
-                    for (n, hint) in [(9u32, tr("about 500 m round the camera", "около 500 м вокруг камеры")), (25, tr("about 850 m", "около 850 м")), (49, tr("about 1.2 km", "около 1,2 км")), (100, tr("about 1.7 km (the usual)", "около 1,7 км (обычно)")), (225, tr("about 2.5 km", "около 2,5 км"))] {
-                        if radio(ui, streaming && now == n, format!("{n}  ·  {hint}")).clicked() {
-                            actions.push(Action::SetStreamTiles(n));
-                        }
-                    }
-                    ui.label(RichText::new(tr("A big or very detailed map is lighter with fewer tiles: the others load as you go there", "Большая или очень детальная карта идёт легче с меньшим числом тайлов: остальные загружаются, когда вы туда доходите")).small().color(pal().text_dim));
-                });
-                ui.menu_button(icons::labelled(Icon::Memory, tr("Graphics API", "Графический API")), |ui| {
-                    let now = crate::gpu::Api::of(&prefs.graphics_api);
-                    for a in crate::gpu::Api::ALL.into_iter().filter(|a| a.here()) {
-                        let name = if a == crate::gpu::Api::Auto { tr("Automatic", "Автоматически") } else { a.label() };
-                        if radio(ui, now == a, name).clicked() && now != a {
-                            actions.push(Action::SetGraphicsApi(a));
-                        }
-                    }
-                    ui.label(RichText::new(tr("DirectX 12 is the usual choice on Windows; if the chosen API cannot start, openMapper falls back to the automatic one. Takes effect after a restart (OPENMAPPER_BACKEND=dx12 for one run).", "DirectX 12 обычно лучший выбор на Windows; если выбранный API не запустится, openMapper вернётся к автоматическому. Применяется после перезапуска (OPENMAPPER_BACKEND=dx12 на один запуск).")).small().color(pal().text_dim));
-                });
-                ui.menu_button(icons::labelled(Icon::Quality, tr("Graphics quality", "Качество графики")), |ui| {
-                    let now = crate::render::quality::Quality::from_code(&prefs.graphics);
-                    for q in crate::render::quality::Quality::ALL {
-                        if radio(ui, now == q, q.label()).clicked() {
-                            actions.push(Action::SetGraphics(q));
-                        }
-                    }
-                });
-            });
-            ui.menu_button(tr("Tools", "Инструменты"), |ui| {
-                menu_caption(ui, tr("Tools (the left bar)", "Инструменты (левая панель)"));
-                for t in Tool::ALL {
-                    if ui.add(egui::Button::new(icons::labelled(t.icon(), t.label())).shortcut_text(crate::controls::key_text(tool_cmd(t))).selected(ed.tool == t)).clicked() {
-                        ed.set_tool(t);
-                    }
-                }
-                // (the ruler and the knife work beside any tool: they left the status bar for here
-                // and the toolbar)
-                if ui.add(egui::Button::new(icons::labelled(Icon::Straighten, tr("Ruler", "Линейка"))).shortcut_text(key(Cmd::Ruler)).selected(ed.ruler.is_some())).on_hover_text(crate::ui_edit::ruler_help()).clicked() {
-                    ed.toggle_ruler();
-                }
-                if ui.add(egui::Button::new(icons::labelled(Icon::Cut, tr("Knife: cut roads", "Нож: разрезать дороги"))).shortcut_text(key(Cmd::Knife)).selected(ed.cutting)).on_hover_text(crate::ui_edit::knife_help()).clicked() {
-                    ed.toggle_cutting();
-                }
-                ui.separator();
-                menu_caption(ui, tr("Presets", "Пресеты"));
-                if menu_item(ui, Icon::Inventory, tr("Toolbox of presets…", "Набор пресетов…"), "", true) {
-                    st.groups.open = true;
-                }
-                if menu_item(ui, Icon::Inventory, tr("Save the selection as a preset…", "Сохранить выделенное как пресет…"), "", ed.selected.is_some()) {
-                    actions.push(Action::SavedGroups);
-                }
-                ui.separator();
-                menu_caption(ui, tr("Editors", "Редакторы"));
-                if menu_item(ui, Icon::Road, tr("Road types and junctions…", "Типы дорог и перекрёстки…"), "", true) {
-                    actions.push(Action::RoadTypes);
-                }
-                if menu_item(ui, Icon::Profile, tr("Spline editor…", "Редактор сплайнов…"), "", true) {
-                    actions.push(Action::SplineEditor(None));
-                }
-                if menu_item(ui, Icon::Junction, tr("Complex junction editor…", "Редактор сложных перекрёстков…"), "", true) {
-                    actions.push(Action::ComplexJunctions);
-                }
-                if menu_item(ui, Icon::Crossing, tr("Paths through a junction object…", "Пути через объект перекрёстка…"), "", true) {
-                    actions.push(Action::CrossingPaths);
-                }
-                if menu_item(ui, Icon::Texture, tr("PBR maps for a picture…", "PBR-карты для картинки…"), "", true) {
-                    actions.push(Action::PbrMaker);
-                }
-                ui.separator();
-                menu_caption(ui, tr("The top bar", "Верхняя панель"));
-                // (this menu's commands put on the top bar or taken off it, a tick for each)
-                ui.menu_button(icons::labelled(Icon::Tune, tr("Quick actions", "Быстрые действия")), |ui| {
-                    ui.label(RichText::new(tr("Ticked: on the top bar", "С галочкой: на верхней панели")).small().color(pal().text_dim));
-                    for c in crate::ui_palette::catalogue().iter().filter(|c| c.cat == crate::ui_palette::Cat::Tools) {
-                        let mut on = st.quick.contains(c.id);
-                        if check(ui, &mut on, icons::labelled(c.icon, &super::quick_bar::short_name(c))).changed() {
-                            if on {
-                                st.quick.add(c.id, None);
-                            } else {
-                                st.quick.remove_command(c.id);
-                            }
-                        }
-                    }
-                    ui.separator();
-                    if menu_item(ui, Icon::Tune, tr("Customize the bar…", "Настроить панель…"), "", true) {
-                        st.quick_edit.open = true;
-                        ui.close();
-                    }
-                });
-            });
-            ui.menu_button(tr("Map", "Карта"), |ui| {
-                menu_caption(ui, tr("From the real world", "Из реального мира"));
-                if menu_item(ui, Icon::Satellite, tr("Real place: satellite, terrain, OSM…", "Реальное место: спутник, рельеф, OSM…"), &key(Cmd::Imagery), true) {
-                    actions.push(Action::Geo);
-                }
-                if menu_item(ui, Icon::Terrain, tr("Import LiDAR…", "Импорт LiDAR…"), "", true) {
-                    st.lidar.open = true;
-                }
-                if menu_item(ui, Icon::Gps, tr("GPS tracks to trace…", "GPS-треки для обводки…"), "", true) {
-                    actions.push(Action::Trace);
-                }
-                if menu_item(ui, Icon::Merge, tr("Tiles from another map…", "Тайлы из другой карты…"), "", true) {
-                    actions.push(Action::MergeTiles);
-                }
-                ui.separator();
-                menu_caption(ui, tr("This map", "Эта карта"));
-                if menu_item(ui, Icon::Tune, tr("Map settings…", "Настройки карты…"), "", true) {
-                    actions.push(Action::MapSettings);
-                }
-                if menu_item(ui, Icon::Calendar, tr("Calendar and place…", "Календарь и место…"), "", true) {
-                    actions.push(Action::Calendar);
-                }
-                if menu_item(ui, Icon::Texture, tr("Ground textures…", "Текстуры земли…"), "", true) {
-                    ed.set_tool(Tool::Paint);
-                }
-                if menu_item(ui, Icon::Flatten, tr("Flatten the terrain (roads follow)", "Убрать рельеф (дороги подстроятся)"), "", true) {
-                    actions.push(Action::FlattenTerrain);
-                }
-                if menu_item(ui, Icon::Chrono, tr("Chrono scenarios…", "Хроно-сценарии…"), "", true) {
-                    actions.push(Action::Chrono);
-                }
-                if menu_item(ui, Icon::Code, tr("Scripts…", "Скрипты…"), "", true) {
-                    actions.push(Action::Scripts);
-                }
-                ui.separator();
-                menu_caption(ui, tr("Check and fix", "Проверка и исправление"));
-                if menu_item(ui, Icon::FactCheck, tr("Check map…", "Проверить карту…"), "", true) {
-                    st.check.open = true;
-                    st.check.issues = None;
-                }
-                if menu_item(ui, Icon::Road, tr("Road types from LiDAR…", "Типы дорог по LiDAR…"), "", true) {
-                    st.lidar.suggest_open = true;
-                }
-                if menu_item(ui, Icon::Junction, tr("Make the junctions again", "Перестроить перекрёстки"), "", true) {
-                    let n = ed.remake_all_junctions();
-                    ed.toast(format!("{} {n}", tr("Junctions made again:", "Перекрёстков перестроено:")));
-                }
-                ui.separator();
-                menu_caption(ui, tr("Drive it", "Проехать"));
-                if menu_item(ui, Icon::Play, tr("Test drive in openOMSI", "Тест-драйв в openOMSI"), &key(Cmd::TestDrive), game_found) {
-                    actions.push(Action::Play);
-                }
-                play_here_items(ui, game_found, actions);
-                if menu_item(ui, Icon::Play, tr("Test drive in OMSI 2 (the original)…", "Тест-драйв в оригинальном OMSI 2…"), "", true) {
-                    actions.push(Action::PlayOriginal);
-                }
-                if menu_item(ui, Icon::Verified, tr("Check in openOMSI…", "Проверка в openOMSI…"), "", game_found) {
-                    actions.push(Action::GameCheck);
-                }
-            });
-            ui.menu_button(tr("Transit", "Транспорт"), |ui| {
-                menu_caption(ui, tr("Passengers", "Пассажиры"));
-                if menu_item(ui, Icon::Bus, tr("Lines and timetable…", "Линии и расписание…"), &key(Cmd::Lines), true) {
-                    actions.push(Action::Timetable);
-                }
-                if menu_item(ui, Icon::Bus, tr("Import GTFS (stops, lines, timetable)…", "Импорт GTFS (остановки, линии, расписание)…"), "", true) {
-                    actions.push(Action::Gtfs);
-                }
-                if menu_item(ui, Icon::Signpost, tr("Depot files (destinations)…", "Файлы депо (конечные)…"), "", true) {
-                    actions.push(Action::Depots);
-                }
-                ui.separator();
-                menu_caption(ui, tr("On the road", "На дороге"));
-                if menu_item(ui, Icon::Car, tr("Traffic and AI…", "Трафик и ИИ…"), &key(Cmd::Traffic), true) {
-                    actions.push(Action::Traffic);
-                }
-                if menu_item(ui, Icon::Traffic, tr("Signal routes…", "Маршруты сигналов…"), "", true) {
-                    actions.push(Action::SignalRoutes);
-                }
-                if menu_item(ui, Icon::Cable, tr("Trolleybus wire…", "Контактная сеть троллейбуса…"), "", true) {
-                    actions.push(Action::Trolley);
-                }
-            });
-            ui.menu_button(tr("Help", "Справка"), |ui| {
-                if menu_item(ui, Icon::School, tr("Getting started", "С чего начать"), "", true) {
-                    actions.push(Action::Guide);
-                }
-                if menu_item(ui, Icon::Keyboard, tr("Controls", "Управление"), "", true) {
-                    st.help_open = true;
-                    st.settings_tab = 3;
-                }
-                if menu_item(ui, Icon::Update, tr("Updates…", "Обновления…"), "", true) {
-                    actions.push(Action::Updates);
-                }
-                if menu_item(ui, Icon::Info, tr("About openMapper", "О программе"), "", true) {
-                    st.about_open = true;
-                }
-            });
+                actions.push(Action::SetOmsiControls(on));
+            }
+            let mut b = crate::controls::Preset::of(&prefs.keys_set, prefs.omsi_controls) == crate::controls::Preset::Blender;
+            if check(ui, &mut b, tr("Blender's keys", "Клавиши Blender")).on_hover_text(tr("G moves the selection, Shift+S scales it, X deletes, Tab edits the mesh, Shift+A adds an object, Shift+D duplicates, F3 searches, Numpad 7 looks straight down. W A S D and Q E move the camera as they always do; the mouse as openMapper's own", "G двигает выделенное, Shift+S масштабирует, X удаляет, Tab правит меш, Shift+A добавляет объект, Shift+D дублирует, F3 ищет, Num 7 смотрит сверху. W A S D и Q E двигают камеру, как всегда; мышь как у openMapper")).clicked() {
+                actions.push(Action::SetKeySet(if b { crate::controls::Preset::Blender } else { crate::controls::Preset::Mapper }));
+            }
         });
+        ui.separator();
+        let streaming = prefs.tile_streaming == Some(true);
+        let mut all_at_once = !streaming;
+        if check(ui, &mut all_at_once, icons::labelled(Icon::Layers, tr("Load all tiles at once", "Загружать все тайлы сразу"))).on_hover_text(tr("Off: only the tiles round the camera are loaded, as in OMSI 2's editor, and more load as you go there", "Выключено: загружаются только тайлы вокруг камеры, как в редакторе OMSI 2, остальные подгружаются, когда вы туда доходите")).clicked() {
+            actions.push(Action::SetTileStreaming(!all_at_once));
+        }
+        ui.menu_button(icons::labelled(Icon::Tiles, tr("Tiles loaded at once", "Тайлов загружено сразу")), |ui| {
+            let now = if prefs.stream_tiles == 0 { 100 } else { prefs.stream_tiles };
+            for (n, hint) in [(9u32, tr("about 500 m round the camera", "около 500 м вокруг камеры")), (25, tr("about 850 m", "около 850 м")), (49, tr("about 1.2 km", "около 1,2 км")), (100, tr("about 1.7 km (the usual)", "около 1,7 км (обычно)")), (225, tr("about 2.5 km", "около 2,5 км"))] {
+                if radio(ui, streaming && now == n, format!("{n}  ·  {hint}")).clicked() {
+                    actions.push(Action::SetStreamTiles(n));
+                }
+            }
+            ui.label(RichText::new(tr("A big or very detailed map is lighter with fewer tiles: the others load as you go there", "Большая или очень детальная карта идёт легче с меньшим числом тайлов: остальные загружаются, когда вы туда доходите")).small().color(pal().text_dim));
+        });
+        ui.menu_button(icons::labelled(Icon::Memory, tr("Graphics API", "Графический API")), |ui| {
+            let now = crate::gpu::Api::of(&prefs.graphics_api);
+            for a in crate::gpu::Api::ALL.into_iter().filter(|a| a.here()) {
+                let name = if a == crate::gpu::Api::Auto { tr("Automatic", "Автоматически") } else { a.label() };
+                if radio(ui, now == a, name).clicked() && now != a {
+                    actions.push(Action::SetGraphicsApi(a));
+                }
+            }
+            ui.label(RichText::new(tr("DirectX 12 is the usual choice on Windows; if the chosen API cannot start, openMapper falls back to the automatic one. Takes effect after a restart (OPENMAPPER_BACKEND=dx12 for one run).", "DirectX 12 обычно лучший выбор на Windows; если выбранный API не запустится, openMapper вернётся к автоматическому. Применяется после перезапуска (OPENMAPPER_BACKEND=dx12 на один запуск).")).small().color(pal().text_dim));
+        });
+        ui.menu_button(icons::labelled(Icon::Quality, tr("Graphics quality", "Качество графики")), |ui| {
+            let now = crate::render::quality::Quality::from_code(&prefs.graphics);
+            for q in crate::render::quality::Quality::ALL {
+                if radio(ui, now == q, q.label()).clicked() {
+                    actions.push(Action::SetGraphics(q));
+                }
+            }
+        });
+    });
+    ui.menu_button(tr("Tools", "Инструменты"), |ui| {
+        menu_caption(ui, tr("Tools (the left bar)", "Инструменты (левая панель)"));
+        for t in Tool::ALL {
+            if ui.add(egui::Button::new(icons::labelled(t.icon(), t.label())).shortcut_text(crate::controls::key_text(tool_cmd(t))).selected(ed.tool == t)).clicked() {
+                ed.set_tool(t);
+            }
+        }
+        // (the ruler and the knife work beside any tool: they left the status bar for here
+        // and the toolbar)
+        if ui.add(egui::Button::new(icons::labelled(Icon::Straighten, tr("Ruler", "Линейка"))).shortcut_text(key(Cmd::Ruler)).selected(ed.ruler.is_some())).on_hover_text(crate::ui_edit::ruler_help()).clicked() {
+            ed.toggle_ruler();
+        }
+        if ui.add(egui::Button::new(icons::labelled(Icon::Cut, tr("Knife: cut roads", "Нож: разрезать дороги"))).shortcut_text(key(Cmd::Knife)).selected(ed.cutting)).on_hover_text(crate::ui_edit::knife_help()).clicked() {
+            ed.toggle_cutting();
+        }
+        ui.separator();
+        menu_caption(ui, tr("Presets", "Пресеты"));
+        if menu_item(ui, Icon::Inventory, tr("Toolbox of presets…", "Набор пресетов…"), "", true) {
+            st.groups.open = true;
+        }
+        if menu_item(ui, Icon::Inventory, tr("Save the selection as a preset…", "Сохранить выделенное как пресет…"), "", ed.selected.is_some()) {
+            actions.push(Action::SavedGroups);
+        }
+        ui.separator();
+        menu_caption(ui, tr("Editors", "Редакторы"));
+        if menu_item(ui, Icon::Road, tr("Road types and junctions…", "Типы дорог и перекрёстки…"), "", true) {
+            actions.push(Action::RoadTypes);
+        }
+        if menu_item(ui, Icon::Profile, tr("Spline editor…", "Редактор сплайнов…"), "", true) {
+            actions.push(Action::SplineEditor(None));
+        }
+        if menu_item(ui, Icon::Junction, tr("Complex junction editor…", "Редактор сложных перекрёстков…"), "", true) {
+            actions.push(Action::ComplexJunctions);
+        }
+        if menu_item(ui, Icon::Crossing, tr("Paths through a junction object…", "Пути через объект перекрёстка…"), "", true) {
+            actions.push(Action::CrossingPaths);
+        }
+        if menu_item(ui, Icon::Texture, tr("PBR maps for a picture…", "PBR-карты для картинки…"), "", true) {
+            actions.push(Action::PbrMaker);
+        }
+        ui.separator();
+        menu_caption(ui, tr("The top bar", "Верхняя панель"));
+        // (this menu's commands put on the top bar or taken off it, a tick for each)
+        ui.menu_button(icons::labelled(Icon::Tune, tr("Quick actions", "Быстрые действия")), |ui| {
+            ui.label(RichText::new(tr("Ticked: on the top bar", "С галочкой: на верхней панели")).small().color(pal().text_dim));
+            for c in crate::ui_palette::catalogue().iter().filter(|c| c.cat == crate::ui_palette::Cat::Tools) {
+                let mut on = st.quick.contains(c.id);
+                if check(ui, &mut on, icons::labelled(c.icon, &super::quick_bar::short_name(c))).changed() {
+                    if on {
+                        st.quick.add(c.id, None);
+                    } else {
+                        st.quick.remove_command(c.id);
+                    }
+                }
+            }
+            ui.separator();
+            if menu_item(ui, Icon::Tune, tr("Customize the bar…", "Настроить панель…"), "", true) {
+                st.quick_edit.open = true;
+                ui.close();
+            }
+        });
+    });
+    ui.menu_button(tr("Map", "Карта"), |ui| {
+        menu_caption(ui, tr("From the real world", "Из реального мира"));
+        if menu_item(ui, Icon::Satellite, tr("Real place: satellite, terrain, OSM…", "Реальное место: спутник, рельеф, OSM…"), &key(Cmd::Imagery), true) {
+            actions.push(Action::Geo);
+        }
+        if menu_item(ui, Icon::Terrain, tr("Import LiDAR…", "Импорт LiDAR…"), "", true) {
+            st.lidar.open = true;
+        }
+        if menu_item(ui, Icon::Gps, tr("GPS tracks to trace…", "GPS-треки для обводки…"), "", true) {
+            actions.push(Action::Trace);
+        }
+        if menu_item(ui, Icon::Merge, tr("Tiles from another map…", "Тайлы из другой карты…"), "", true) {
+            actions.push(Action::MergeTiles);
+        }
+        ui.separator();
+        menu_caption(ui, tr("This map", "Эта карта"));
+        if menu_item(ui, Icon::Tune, tr("Map settings…", "Настройки карты…"), "", true) {
+            actions.push(Action::MapSettings);
+        }
+        if menu_item(ui, Icon::Calendar, tr("Calendar and place…", "Календарь и место…"), "", true) {
+            actions.push(Action::Calendar);
+        }
+        if menu_item(ui, Icon::Texture, tr("Ground textures…", "Текстуры земли…"), "", true) {
+            ed.set_tool(Tool::Paint);
+        }
+        if menu_item(ui, Icon::Flatten, tr("Flatten the terrain (roads follow)", "Убрать рельеф (дороги подстроятся)"), "", true) {
+            actions.push(Action::FlattenTerrain);
+        }
+        if menu_item(ui, Icon::Chrono, tr("Chrono scenarios…", "Хроно-сценарии…"), "", true) {
+            actions.push(Action::Chrono);
+        }
+        if menu_item(ui, Icon::Code, tr("Scripts…", "Скрипты…"), "", true) {
+            actions.push(Action::Scripts);
+        }
+        ui.separator();
+        menu_caption(ui, tr("Check and fix", "Проверка и исправление"));
+        if menu_item(ui, Icon::FactCheck, tr("Check map…", "Проверить карту…"), "", true) {
+            st.check.open = true;
+            st.check.issues = None;
+        }
+        if menu_item(ui, Icon::Road, tr("Road types from LiDAR…", "Типы дорог по LiDAR…"), "", true) {
+            st.lidar.suggest_open = true;
+        }
+        if menu_item(ui, Icon::Junction, tr("Make the junctions again", "Перестроить перекрёстки"), "", true) {
+            let n = ed.remake_all_junctions();
+            ed.toast(format!("{} {n}", tr("Junctions made again:", "Перекрёстков перестроено:")));
+        }
+        ui.separator();
+        menu_caption(ui, tr("Drive it", "Проехать"));
+        if menu_item(ui, Icon::Play, tr("Test drive in openOMSI", "Тест-драйв в openOMSI"), &key(Cmd::TestDrive), game_found) {
+            actions.push(Action::Play);
+        }
+        play_here_items(ui, game_found, actions);
+        if menu_item(ui, Icon::Play, tr("Test drive in OMSI 2 (the original)…", "Тест-драйв в оригинальном OMSI 2…"), "", true) {
+            actions.push(Action::PlayOriginal);
+        }
+        if menu_item(ui, Icon::Verified, tr("Check in openOMSI…", "Проверка в openOMSI…"), "", game_found) {
+            actions.push(Action::GameCheck);
+        }
+    });
+    ui.menu_button(tr("Transit", "Транспорт"), |ui| {
+        menu_caption(ui, tr("Passengers", "Пассажиры"));
+        if menu_item(ui, Icon::Bus, tr("Lines and timetable…", "Линии и расписание…"), &key(Cmd::Lines), true) {
+            actions.push(Action::Timetable);
+        }
+        if menu_item(ui, Icon::Bus, tr("Import GTFS (stops, lines, timetable)…", "Импорт GTFS (остановки, линии, расписание)…"), "", true) {
+            actions.push(Action::Gtfs);
+        }
+        if menu_item(ui, Icon::Signpost, tr("Depot files (destinations)…", "Файлы депо (конечные)…"), "", true) {
+            actions.push(Action::Depots);
+        }
+        ui.separator();
+        menu_caption(ui, tr("On the road", "На дороге"));
+        if menu_item(ui, Icon::Car, tr("Traffic and AI…", "Трафик и ИИ…"), &key(Cmd::Traffic), true) {
+            actions.push(Action::Traffic);
+        }
+        if menu_item(ui, Icon::Traffic, tr("Signal routes…", "Маршруты сигналов…"), "", true) {
+            actions.push(Action::SignalRoutes);
+        }
+        if menu_item(ui, Icon::Cable, tr("Trolleybus wire…", "Контактная сеть троллейбуса…"), "", true) {
+            actions.push(Action::Trolley);
+        }
+    });
+    ui.menu_button(tr("Help", "Справка"), |ui| {
+        if menu_item(ui, Icon::School, tr("Getting started", "С чего начать"), "", true) {
+            actions.push(Action::Guide);
+        }
+        if menu_item(ui, Icon::Keyboard, tr("Controls", "Управление"), "", true) {
+            st.help_open = true;
+            st.settings_tab = 3;
+        }
+        if menu_item(ui, Icon::Update, tr("Updates…", "Обновления…"), "", true) {
+            actions.push(Action::Updates);
+        }
+        if menu_item(ui, Icon::Info, tr("About openMapper", "О программе"), "", true) {
+            st.about_open = true;
+        }
     });
 }
 
@@ -603,7 +632,7 @@ pub(super) fn status_bar(root: &mut egui::Ui, help_line: Option<String>, st: &mu
             };
             // (the tool's own hint first: what the mouse does now is what a newcomer asks)
             let idle = [
-                if ed.doc.is_some() { ed.tool.hint() } else { "" },
+                if ed.doc.is_none() { "" } else if ed.classic.on && !matches!(ed.tool, Tool::Roads | Tool::Objects | Tool::Logic) { ed.classic.tab.hint() } else { ed.tool.hint() },
                 tr("Right-click the view for what can be done there; Search commands finds the rest", "Правый клик по виду: что можно сделать там; «Поиск команд» найдёт остальное"),
                 tr("Right-click the view: its menu", "Правый клик по виду: его меню"),
             ];

@@ -38,7 +38,7 @@ fn launcher_cfg() -> LauncherCfg {
         .unwrap_or_default()
 }
 
-/// The editor's own settings (`~/.openomsi/openmapper.json`).
+/// The editor's own settings (`~/.openomsi/openmapper-classic.json`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Prefs {
     /// The OMSI 2 folder chosen by hand (empty: found by itself).
@@ -74,6 +74,22 @@ pub struct Prefs {
     /// the ground goes there, the arrows move.
     #[serde(default)]
     pub omsi_controls: bool,
+    /// "OMSI classic": the panel of tabs and the ways of OMSI 2's own editor (`crate::classic`).
+    #[serde(default)]
+    pub omsi_classic: bool,
+    /// Its view control: the right button turns, Shift with it zooms (None: as OMSI 2's own
+    /// options have it).
+    #[serde(default)]
+    pub classic_alt_view: Option<bool>,
+    /// The status bar's switches in that mode (None: never on yet, everything done by itself
+    /// is off); `snap` keeps those of openMapper's own layout.
+    #[serde(default)]
+    pub classic_snap: Option<SnapBar>,
+    #[serde(default)]
+    pub classic: crate::classic::Options,
+    /// The mouse and keys in use before that mode was turned on, put back after it.
+    #[serde(default)]
+    pub classic_before: Option<(bool, String)>,
     /// Which keys the editor starts from: "" (as `omsi_controls` says, the default),
     /// "mapper", "omsi" or "blender" (`crate::controls::Preset`).
     #[serde(default)]
@@ -239,9 +255,9 @@ impl Default for SnapBar {
 }
 
 /// Where egui keeps the windows' places and sizes, the panels' widths and what is folded
-/// between runs (`~/.openomsi/openmapper_ui.ron`).
+/// between runs (`~/.openomsi/openmapper-classic_ui.ron`).
 fn ui_memory_path() -> PathBuf {
-    openomsi_data_dir().join("openmapper_ui.ron")
+    openomsi_data_dir().join("openmapper-classic_ui.ron")
 }
 
 /// The windows and panels as they were left; the options (theme, zoom) stay as the settings
@@ -273,15 +289,23 @@ fn restore_ui_memory(ctx: &egui::Context, text: &str) {
 }
 
 impl Prefs {
+    /// (this fork keeps its own, so the openMapper installed beside it stays as it is)
     fn path() -> PathBuf {
-        openomsi_data_dir().join("openmapper.json")
+        openomsi_data_dir().join("openmapper-classic.json")
     }
 
     pub fn load() -> Prefs {
-        let mut p: Prefs = std::fs::read_to_string(Self::path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        Self::load_from(&Self::path(), &openomsi_data_dir().join("openmapper.json"))
+    }
+
+    /// The settings kept in `own`; at the first start those of the `other` openMapper, with
+    /// OMSI classic on.
+    fn load_from(own: &Path, other: &Path) -> Prefs {
+        let read = |f: &Path| std::fs::read_to_string(f).ok().and_then(|s| serde_json::from_str::<Prefs>(&s).ok());
+        let mut p = match own.is_file() {
+            true => read(own).unwrap_or_default(),
+            false => Prefs { omsi_classic: true, ..read(other).unwrap_or_default() },
+        };
         // (maps deleted or moved since are not offered)
         p.recent.retain(|m| std::path::Path::new(m).is_file());
         p
@@ -539,6 +563,23 @@ fn friendly_name(cfg: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_start_takes_over_openmappers_settings_and_leaves_them() {
+        let dir = std::env::temp_dir().join(format!("openmapper-classic-prefs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (own, other) = (dir.join("own.json"), dir.join("other.json"));
+        let text = r#"{"language":"en","keys_set":"blender"}"#;
+        std::fs::write(&other, text).unwrap();
+        let p = Prefs::load_from(&own, &other);
+        assert!(p.omsi_classic && p.language == "en" && p.keys_set == "blender");
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), text);
+        // (from then on its own, also when the mode was switched off)
+        std::fs::write(&own, r#"{"language":"de"}"#).unwrap();
+        let p = Prefs::load_from(&own, &other);
+        assert!(!p.omsi_classic && p.language == "de");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// Settings saved before #166 turn rotation fields 0.05° a pixel, not 0.01 (or 0).
     #[test]

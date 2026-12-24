@@ -191,7 +191,8 @@ impl Editor {
             if !roads::tile_near(org, tile_size(), p, within + roads::HELPER_REACH) {
                 continue;
             }
-            for o in &t.tile.objects {
+            // (a piece on the mouse does not meet its own points)
+            for o in t.tile.objects.iter().filter(|o| self.classic.held.is_none_or(|h| h.id != o.id)) {
                 let Some(model) = assets.object(&o.file) else { continue };
                 if model.helpers.is_empty() {
                     continue;
@@ -356,7 +357,7 @@ impl Editor {
         let is_entry = asset.as_ref().map(|a| a.is_entry_point).unwrap_or(false);
         // a signal head takes its light from the nearest crossing with a light program
         let mut linked_to: Option<String> = None;
-        if asset.as_ref().map(|a| a.light_head).unwrap_or(false) {
+        if (!self.classic.on || self.classic.options.link_heads) && asset.as_ref().map(|a| a.light_head).unwrap_or(false) {
             let here = pos.truncate();
             let near = doc.tiles.iter().flat_map(|(tk, t)| t.tile.objects.iter().map(move |x| (tile_origin(*tk) + DVec2::new(x.pos[0], x.pos[1]), x))).filter_map(|(p, x)| lib.find(&x.file).filter(|a| a.light_program).map(|a| ((p - here).length(), x.id, a.name.clone()))).filter(|c| c.0 < 40.0).min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, pid, name)) = near {

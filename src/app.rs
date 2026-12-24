@@ -81,6 +81,10 @@ struct Keys {
 }
 
 pub struct App {
+    /// OMSI 2's own options have its "Alt. View Control" on.
+    omsi_alt_view: bool,
+    /// The event being handled is one of `OPENMAPPER_MOUSE`, not a person's.
+    scripted: bool,
     gfx: Option<Gfx>,
     prefs: Prefs,
     roots: Option<Roots>,
@@ -267,6 +271,8 @@ impl App {
             game: install::find_game(),
             open_at_start: open,
             quit: false,
+            omsi_alt_view: false,
+            scripted: false,
             view: egui::Rect::NOTHING,
             frames: 0,
             tt: crate::ui_timetable::TimetableUi::new(),
@@ -334,6 +340,18 @@ impl App {
         }
         // OPENMAPPER_MULTIPLAYER: File > Multiplayer open at the start
         app.ed.apply_snap_settings(app.prefs.snap);
+        // OPENMAPPER_CLASSIC=<tab>: OMSI classic on, that tab open (checks without a person at
+        // the screen; "off": openMapper's own layout)
+        let forced = std::env::var("OPENMAPPER_CLASSIC").ok();
+        if let Some(t) = &forced {
+            app.prefs.omsi_classic = t != "off";
+        }
+        if app.prefs.omsi_classic {
+            app.set_classic(true);
+        }
+        if let Some(t) = forced.as_deref().and_then(crate::classic::Tab::of) {
+            app.ed.classic_open(t);
+        }
         app.ui.quick = app.prefs.quick.clone();
         // OPENMAPPER_QUICK=1: the top bar's Customize window open (checks without a person)
         app.ui.quick_edit.open = std::env::var_os("OPENMAPPER_QUICK").is_some();
@@ -358,6 +376,7 @@ impl App {
             return;
         };
         log::info!("OMSI 2: {}", omsi.display());
+        self.omsi_alt_view = crate::classic::omsi_alt_view(&omsi);
         let roots = Roots::new(omsi);
         self.assets = Some(Assets::new(roots.omsi.clone(), roots.content.clone()));
         self.lib.start_scan(&roots);
@@ -534,7 +553,7 @@ impl ApplicationHandler for App {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(g) = self.gfx.as_mut() else { return };
         // (a screenshot run takes no input: keys typed into another window must not reach it)
-        if self.shot.is_some() && matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::Ime(_)) {
+        if self.shot.is_some() && !self.scripted && matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::Ime(_)) {
             return;
         }
         if !matches!(event, WindowEvent::RedrawRequested | WindowEvent::Occluded(_)) {
@@ -551,6 +570,7 @@ impl ApplicationHandler for App {
             WindowEvent::Resized(s) => g.gpu.resize(s.width, s.height),
             WindowEvent::RedrawRequested => {
                 self.frame(el);
+                self.scripted_mouse(el);
             }
             WindowEvent::ModifiersChanged(m) => {
                 self.keys.shift = m.state().shift_key();
@@ -629,6 +649,10 @@ impl ApplicationHandler for App {
                     // turns round the point the button went down on, the map following the hand)
                     if self.ui.view_2d {
                         self.cam.pan_screen(dx, dy, h);
+                    } else if self.classic_alt_view() && !self.keys.shift {
+                        // (its "Alt. View Control": the right button turns the view, and
+                        // zooms with Shift, so the wheel need not be pressed)
+                        self.cam.orbit_pixels(dx, dy);
                     } else if self.prefs.omsi_controls {
                         // (OMSI 2's editor: held and moved down zooms in, up zooms out)
                         self.cam.zoom(dy * 0.04, self.ed.cursor);
@@ -644,7 +668,7 @@ impl ApplicationHandler for App {
                 if self.mouse.middle {
                     if self.prefs.omsi_controls && !self.ui.view_2d {
                         // (OMSI 2's editor: the middle button turns the view)
-                        self.cam.orbit_pixels(-dx, dy);
+                        self.cam.orbit_pixels(dx, dy);
                     } else {
                         self.cam.pan_screen(dx, dy, h);
                     }
@@ -673,6 +697,9 @@ impl ApplicationHandler for App {
                         } else if pressed && !over_ui && self.crossing_pick_on_map() {
                             // (an end of the crossing's paths, taken on the map: the drag
                             // moves it, and no tool of the map does anything with the click)
+                        } else if pressed && !over_ui && self.ed.classic_holding() {
+                            // (OMSI classic: a click leaves the new thing there, selected)
+                            self.ed.classic_drop();
                         } else if pressed && !over_ui && self.ed.grab.is_some() {
                             // (a click lets the grab go, as Blender's does)
                             self.ed.grab_confirm();
@@ -818,7 +845,7 @@ impl ApplicationHandler for App {
                             if self.mouse.right_moved < 5.0 {
                                 self.fresh_hover();
                             }
-                            let menu = !self.crossing_holds() && self.mouse.right_moved < 5.0 && self.ed.right_click();
+                            let menu = !self.crossing_holds() && self.mouse.right_moved < 5.0 && if self.ed.classic.on { self.ed.classic_right_click() } else { self.ed.right_click() };
                             if self.crossing_holds() {
                                 // (nothing)
                             } else if menu && self.prefs.omsi_controls && !self.keys.shift {

@@ -205,7 +205,7 @@ impl Editor {
         self.multi_learn(assets);
         let offsets = self.multi.layout.offsets();
         let start = self.multi.start;
-        let end = if self.snap_roads && !self.ctrl_held { self.free_end_near(assets, c.truncate(), 4.0) } else { None };
+        let end = if self.ends_snap() { self.free_end_near(assets, c.truncate(), 4.0) } else { None };
         // (the ends the set starts from are not where it goes: those at its rows' starts when
         // its way there is known, else at the start itself)
         let end = end.filter(|e| match start {
@@ -268,7 +268,7 @@ impl Editor {
         let Some(c) = self.cursor else { return };
         if self.multi.start.is_none() {
             let offsets = self.multi.layout.offsets();
-            let end = if self.snap_roads && !self.ctrl_held { self.free_end_near(assets, c.truncate(), 4.0) } else { None };
+            let end = if self.ends_snap() { self.free_end_near(assets, c.truncate(), 4.0) } else { None };
             self.multi.start = Some(match end {
                 // from a free end: its row goes on from it, the others beside it
                 Some(e) => {

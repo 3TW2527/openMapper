@@ -283,14 +283,14 @@ impl Renderer {
         // the selected and the hovered object: their instances tinted in place
         let mut want: Vec<(Sel, [f32; 4])> = Vec::new();
         if let Some(s) = extras.selected {
-            want.push((s, SELECTED));
+            want.push((s, selected_tint()));
         }
         let mut more: Vec<Sel> = extras.selected_more.iter().copied().filter(|s| Some(*s) != extras.selected).collect();
         // (in a fixed order, that the same selection compares equal frame after frame: by
         // numbers, not by a name made for each, which a selection of thousands would pay for
         // every frame)
         more.sort_unstable_by_key(|s| sel_order(*s));
-        want.extend(more.into_iter().map(|s| (s, SELECTED)));
+        want.extend(more.into_iter().map(|s| (s, selected_tint())));
         if let Some(s) = extras.hover.filter(|h| Some(*h) != extras.selected && !extras.selected_more.contains(h)) {
             want.push((s, HOVERED));
         }
@@ -399,7 +399,7 @@ impl Renderer {
                     let h = hashes.get(i).copied().unwrap_or_else(|| spline_key(s, org, assets));
                     let sel = Some(Sel::Spline(*k, s.id));
                     let tint = if extras.selected == sel || extras.selected_more.contains(&Sel::Spline(*k, s.id)) {
-                        SELECTED
+                        selected_tint()
                     } else if extras.hover == sel {
                         HOVERED
                     } else {
@@ -521,7 +521,7 @@ impl Renderer {
                 }
             }
             let tint = if extras.selected == Some(l.sel) || extras.selected_more.contains(&l.sel) {
-                SELECTED
+                selected_tint()
             } else if extras.hover == Some(l.sel) {
                 HOVERED
             } else {
@@ -578,7 +578,7 @@ impl Renderer {
                 continue;
             }
             let tint = if extras.selected == Some(h.sel) || extras.selected_more.contains(&h.sel) {
-                SELECTED
+                selected_tint()
             } else if extras.hover == Some(h.sel) {
                 HOVERED
             } else {

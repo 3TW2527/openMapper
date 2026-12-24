@@ -80,6 +80,7 @@ pub struct TimetableUi {
     /// The map the state belongs to.
     map: Option<std::path::PathBuf>,
     want_line: Option<String>,
+    want_trip: Option<String>,
     /// The line's tours are shown (else its trips).
     tours_tab: bool,
     fill_from: (u32, u32),
@@ -145,6 +146,12 @@ fn heading(ui: &mut egui::Ui, text: &str) {
 impl TimetableUi {
     pub fn new() -> TimetableUi {
         TimetableUi { fill_from: (6, 0), fill_to: (20, 0), layover: 5, ..Default::default() }
+    }
+
+    /// Open the window on a trip.
+    pub fn open_trip(&mut self, trip: &str) {
+        self.open = true;
+        self.want_trip = Some(trip.to_string());
     }
 
     /// Open the window on a line (`OPENMAPPER_TIMETABLE`, for checks; empty: the first).
@@ -371,8 +378,8 @@ impl TimetableUi {
         };
         if self.map.as_ref() != Some(&dir) {
             // another map: start afresh
-            let (open, want_line, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.tours_tab, self.holidays_open);
-            *self = TimetableUi { open, want_line, tours_tab, holidays_open, map: Some(dir), ..TimetableUi::new() };
+            let (open, want_line, want_trip, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.want_trip.take(), self.tours_tab, self.holidays_open);
+            *self = TimetableUi { open, want_line, want_trip, tours_tab, holidays_open, map: Some(dir), ..TimetableUi::new() };
         }
         if !self.open {
             self.picking = false;
@@ -389,6 +396,14 @@ impl TimetableUi {
             let l = tt.lines.iter().find(|l| l.name.eq_ignore_ascii_case(&w)).or(tt.lines.first()).map(|l| l.name.clone());
             self.select_line(tt, l);
             self.tour = tt.lines.iter().find(|l| Some(&l.name) == self.line.as_ref()).filter(|l| !l.tours.is_empty()).map(|_| 0);
+        }
+        if let Some(t) = self.want_trip.take() {
+            let tt = &doc.timetable;
+            let l = tt.lines.iter().find(|l| line_trips(tt, l).iter().any(|x| x.eq_ignore_ascii_case(&t))).map(|l| l.name.clone());
+            self.select_line(tt, l);
+            self.tours_tab = false;
+            self.all_trips = self.line.is_none();
+            self.select_trip(Some(t));
         }
         // (what it was before this frame's edits, for undo)
         let before = doc.timetable.clone();

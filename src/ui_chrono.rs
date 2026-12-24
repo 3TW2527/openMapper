@@ -133,6 +133,13 @@ fn date_edit(ui: &mut egui::Ui, v: &mut i32) {
     }
 }
 
+/// The scenarios under `root`: name, first and last day.
+pub fn events(root: &Path) -> Vec<(String, i32, i32)> {
+    let mut v = Vec::new();
+    scan(&crate::doc::safe::own_path(root, "Chrono"), &mut v);
+    v.into_iter().map(|s| (s.name, s.cfg.start_date, s.cfg.end_date)).collect()
+}
+
 fn scan(root: &Path, out: &mut Vec<Scenario>) {
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     dirs.sort_by_key(|d| d.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default());

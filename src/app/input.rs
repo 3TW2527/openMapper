@@ -47,6 +47,15 @@ impl App {
         if !pressed || self.ed.doc.is_none() {
             return;
         }
+        // (OMSI classic: the new thing on the mouse has the keyboard)
+        if self.ed.classic_holding() && !self.keys.ctrl && self.classic_key(code) {
+            return;
+        }
+        // (F9 while Ctrl is already down: the other end docks)
+        if self.ed.classic_holding() && code == Some(KeyCode::F9) {
+            self.ed.classic_flip();
+            return;
+        }
         // (a grab holds the keyboard, as Blender's does: X, Y, Z lock it, numbers say how far,
         // Enter or Esc lets it go; Ctrl is left to the rest, for an undo. F9 changes which
         // path Ctrl snaps, and it has to work while Ctrl is held)
@@ -76,6 +85,10 @@ impl App {
             && !self.keys.shift
             && self.crossing.continue_path()
         {
+            return;
+        }
+        // (OMSI classic: a new thing of the current type, on the mouse)
+        if !self.crossing.open && code == Some(KeyCode::KeyN) && !self.keys.ctrl && !self.keys.alt && !self.keys.shift && self.ed.classic_new(&self.lib) {
             return;
         }
         // (the same N, on the map itself: a spline is selected and the roads tool is not the
@@ -167,6 +180,8 @@ impl App {
                 // (only the knife goes, the selection stays)
             } else if self.ed.hammer.cordon.drawing.take().is_some() {
                 // (only the cordon being drawn is called off)
+            } else if self.ed.classic.pick.take().is_some() {
+                // (only what the button asked for is called off, the thing stays selected)
             } else if self.ed.link_pick.take().is_some() | self.ed.link_pick_many.take().is_some() {
                 // (only the linking is called off, the object stays selected)
             } else if self.ed.take_path_connect() {
@@ -216,6 +231,187 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The keys the new thing on the mouse takes (OMSI classic): Enter leaves it there, Esc
+    /// takes it away, R leaves it there and turns it, F9 docks its other end. The view's own
+    /// keys still move the view; no command runs meanwhile.
+    pub(super) fn classic_key(&mut self, code: Option<KeyCode>) -> bool {
+        match code {
+            Some(KeyCode::Escape | KeyCode::Delete) => {
+                self.ed.classic_cancel();
+            }
+            Some(KeyCode::Enter | KeyCode::NumpadEnter) => {
+                self.ed.classic_drop();
+            }
+            Some(KeyCode::KeyR) => {
+                self.ed.classic_drop();
+                self.ed.rot_begin(self.mouse.pos);
+            }
+            Some(KeyCode::F9) => self.ed.classic_flip(),
+            _ => {}
+        }
+        true
+    }
+
+    /// OMSI classic on or off: its mouse, keys and switches come and go with it, and
+    /// openMapper's own are as they were left.
+    pub(super) fn set_classic(&mut self, on: bool) {
+        if self.ed.classic.on == on {
+            return;
+        }
+        if !on {
+            self.ed.classic_cancel();
+        }
+        let now = self.ed.snap_settings();
+        if on {
+            self.prefs.snap = now;
+            // (at the start of the program they are the mode's own already)
+            if !self.prefs.omsi_classic || self.prefs.classic_before.is_none() {
+                self.prefs.classic_before = Some((self.prefs.omsi_controls, self.prefs.keys_set.clone()));
+            }
+            self.prefs.omsi_controls = true;
+            self.prefs.keys_set = "omsi".into();
+            let quiet = self.prefs.classic_snap.unwrap_or_else(crate::classic::quiet_switches);
+            self.ed.apply_snap_settings(quiet);
+            self.prefs.classic_snap = Some(quiet);
+            self.ed.classic.options = self.prefs.classic.clone();
+        } else {
+            self.prefs.classic_snap = Some(now);
+            self.ed.apply_snap_settings(self.prefs.snap);
+            self.ed.stop_both_sides = true;
+            if let Some((mouse, keys)) = self.prefs.classic_before.take() {
+                self.prefs.omsi_controls = mouse;
+                self.prefs.keys_set = keys;
+            }
+        }
+        self.ed.classic.on = on;
+        crate::render::select_in_red(on);
+        self.ed.classic.last = None;
+        self.prefs.omsi_classic = on;
+        self.ed.classic_open(self.ed.classic.tab);
+        self.prefs.save();
+    }
+
+    /// OPENMAPPER_MOUSE=<step>;<step>…: a mouse and a keyboard with no one at the screen, a step
+    /// every four frames from the 60th, through the window's own events. `m x y` moves the
+    /// pointer (points), `ld lu rd ru` press and let go of a button, `l` clicks, `k N` is a key,
+    /// `c1 c0 s1 s0` hold and let go of Ctrl and Shift, `t text` types into a field, `e` is Enter
+    /// there. What is selected after each is logged.
+    pub(super) fn scripted_mouse(&mut self, el: &ActiveEventLoop) {
+        use winit::event::{DeviceId, MouseButton};
+        let Ok(script) = std::env::var("OPENMAPPER_MOUSE") else { return };
+        let n = self.frames.wrapping_sub(60);
+        if self.frames < 60 || n % 4 != 0 {
+            return;
+        }
+        let Some(step) = script.split(';').map(str::trim).nth((n / 4) as usize).filter(|s| !s.is_empty()) else { return };
+        let Some(g) = self.gfx.as_mut() else { return };
+        let (id, scale) = (g.window.id(), g.egui_ctx.pixels_per_point() as f64);
+        // (the window has not the focus while someone works in another)
+        g.egui_state.egui_input_mut().focused = true;
+        let mut words = step.split_whitespace();
+        let what = words.next().unwrap_or_default();
+        let rest: Vec<&str> = words.collect();
+        let device_id = DeviceId::dummy();
+        let button = |state, button| WindowEvent::MouseInput { device_id, state, button };
+        let (down, up) = (ElementState::Pressed, ElementState::Released);
+        let mut events = Vec::new();
+        match what {
+            "m" => {
+                let v: Vec<f64> = rest.iter().filter_map(|x| x.parse().ok()).collect();
+                if let [x, y] = v[..] {
+                    events.push(WindowEvent::CursorMoved { device_id, position: (x * scale, y * scale).into() });
+                }
+            }
+            "l" => events.extend([button(down, MouseButton::Left), button(up, MouseButton::Left)]),
+            "ld" => events.push(button(down, MouseButton::Left)),
+            "lu" => events.push(button(up, MouseButton::Left)),
+            "rd" => events.push(button(down, MouseButton::Right)),
+            "ru" => events.push(button(up, MouseButton::Right)),
+            "c1" | "c0" => {
+                self.keys.ctrl = what == "c1";
+                self.ed.ctrl_held = self.keys.ctrl;
+            }
+            "s1" | "s0" => {
+                self.keys.shift = what == "s1";
+                self.ed.shift_held = self.keys.shift;
+            }
+            "t" => g.egui_state.egui_input_mut().events.push(egui::Event::Text(rest.join(" "))),
+            "e" => g.egui_state.egui_input_mut().events.push(egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }),
+            "k" => {
+                if let Some(code) = rest.first().and_then(|x| if *x == "Escape" { Some(KeyCode::Escape) } else { crate::controls::code_of(x) }) {
+                    let key = Key::Named(if code == KeyCode::Escape { NamedKey::Escape } else { NamedKey::Space });
+                    self.key(Some(code), &key, true, el);
+                    self.key(Some(code), &key, false, el);
+                }
+            }
+            _ => log::warn!("OPENMAPPER_MOUSE: {step}?"),
+        }
+        self.scripted = true;
+        for e in events {
+            self.window_event(el, id, e);
+        }
+        self.scripted = false;
+        let at = self.ed.doc.as_ref().and_then(|d| crate::selection::origin_of(d, self.ed.selected?)).map(|o| (o.pos.to_array(), o.heading));
+        log::info!("{step}: selected {:?} at {at:?}, held {}, eye yaw {:.1} pitch {:.1} distance {:.1}", self.ed.selected, self.ed.classic_holding(), self.cam.yaw, self.cam.pitch, self.cam.distance);
+    }
+
+    /// OMSI classic's Load... and Load directory!: the types chosen come into its lists.
+    pub(super) fn classic_load(&mut self, spline: bool, directory: bool) {
+        let Some(roots) = &self.roots else { return };
+        let roots = [roots.content.clone(), roots.omsi.clone()];
+        let (folder, ext) = if spline { ("Splines", "sli") } else { ("Sceneryobjects", "sco") };
+        let dlg = rfd::FileDialog::new().set_directory(omsi_cfg::resolve_path(&roots[1], folder));
+        let mut files: Vec<std::path::PathBuf> = Vec::new();
+        if directory {
+            let Some(d) = dlg.pick_folder() else { return };
+            let mut todo = vec![d];
+            while let Some(d) = todo.pop() {
+                for p in std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
+                    if p.is_dir() {
+                        todo.push(p);
+                    } else {
+                        files.push(p);
+                    }
+                }
+            }
+            files.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)));
+        } else {
+            files = dlg.add_filter(ext, &[ext]).pick_files().unwrap_or_default();
+            if files.is_empty() {
+                return;
+            }
+        }
+        // (a map names its types from the installation's folder: one from elsewhere has no name)
+        let types: Vec<String> = files.iter().filter_map(|f| crate::classic::rel_below(&roots, f)).collect();
+        let c = &mut self.ed.classic;
+        let list = if spline { &mut c.loaded_splines } else { &mut c.loaded_objects };
+        list.extend(types.iter().cloned());
+        if let (false, Some(t)) = (directory, types.first()) {
+            if spline { self.ed.road_type = Some(t.clone()) } else { self.ed.object_type = Some(t.clone()) }
+            self.ed.classic.reveal = true;
+        }
+        if types.is_empty() {
+            self.ed.error(tr("No types there: they have to lie in the OMSI 2 folder", "Там нет типов: они должны лежать в папке OMSI 2"));
+        } else {
+            self.ed.toast(format!("{} {}", tr("Types in the list:", "Типов в списке:"), types.len()));
+        }
+    }
+
+    /// The Spline-Exp. tab's Export...: its splines as a tile file has them.
+    pub(super) fn classic_export(&mut self) {
+        let Some(text) = self.ed.classic_export_text() else { return };
+        let Some(out) = rfd::FileDialog::new().add_filter("txt", &["txt"]).set_file_name("splines.txt").save_file() else { return };
+        match std::fs::write(&out, omsi_cfg::encode_text(&text)) {
+            Ok(()) => self.ed.toast(format!("{} {}", tr("Exported:", "Экспортировано:"), out.display())),
+            Err(e) => self.ed.error(format!("{}: {e}", tr("Could not export", "Не удалось экспортировать"))),
+        }
+    }
+
+    /// OMSI classic's "Alt. View Control": as set here, else as in OMSI 2's own options.
+    pub(super) fn classic_alt_view(&self) -> bool {
+        self.ed.classic.on && self.prefs.classic_alt_view.unwrap_or(self.omsi_alt_view)
     }
 
     /// The crossing editor holds the map: its window is open with a crossing in it.
@@ -298,7 +494,8 @@ impl App {
                 // still turns by a step in either set)
                 let blender = matches!(Preset::of(&self.prefs.keys_set, self.prefs.omsi_controls), Preset::Blender);
                 // (the Objects tool turns the object it is about to place, by a step, in either set)
-                if shift || !blender || self.ed.places_objects() {
+                // (OMSI classic: R turns with the mouse until a click, as OMSI 2's editor does)
+                if shift || !(blender || self.ed.classic.on) || self.ed.places_objects() {
                     self.ed.rotate(if shift { -self.ed.angle_step } else { self.ed.angle_step });
                 } else {
                     self.ed.rot_begin(self.mouse.pos);

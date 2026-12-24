@@ -220,12 +220,18 @@ impl Editor {
         false
     }
 
+    /// Whether what is drawn takes the ends near it: always, but for Ctrl held; in OMSI
+    /// classic only with Ctrl held, as OMSI 2's editor docks.
+    pub(super) fn ends_snap(&self) -> bool {
+        if self.classic.on { self.ctrl_held } else { self.snap_roads && !self.ctrl_held }
+    }
+
     /// The road drawn is joined to what is near: its ends take the ends of roads and the places
     /// of junction pieces, a junction plate takes it as an arm, junctions are made where it meets
     /// roads. Not for a cable, a fence or a wall (nothing drives on them), not with the option
     /// off and not while Ctrl is held.
     pub(super) fn joins(&self, assets: &mut Assets) -> bool {
-        if !self.snap_roads || self.ctrl_held {
+        if !self.ends_snap() {
             return false;
         }
         self.drawing_paths() || self.road_type.as_deref().and_then(|r| assets.spline(r)).map(|m| m.joinable()).unwrap_or(true)
@@ -415,7 +421,7 @@ impl Editor {
             self.snap_lane(assets, c.truncate(), self.road_start.is_none())
         } else if joins {
             self.snap_anchor(assets, c.truncate(), 5.0)
-        } else if self.snap_roads && !self.ctrl_held {
+        } else if self.ends_snap() {
             self.snap_end_point(assets, c.truncate(), 5.0)
         } else {
             None

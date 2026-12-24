@@ -153,6 +153,18 @@ impl History {
         }
     }
 
+    /// Everything done since `mark` undone, the open edit with it, and nothing of it left to
+    /// redo (a new thing that was not placed after all).
+    pub fn take_back(&mut self, doc: &mut Document, mark: u64) {
+        self.rollback(doc);
+        while self.kept > mark {
+            let Some(s) = self.undo.pop() else { break };
+            let back = apply(doc, s);
+            self.changed.add(&back);
+            self.kept -= 1;
+        }
+    }
+
     /// Close the open edit (nothing kept: it is dropped).
     pub fn commit(&mut self) {
         if let Some(s) = self.open.take() {

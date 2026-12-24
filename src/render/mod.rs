@@ -85,6 +85,20 @@ pub struct Instance {
 /// Tints of what is selected and what is under the mouse.
 // (a selected thing glows orange: a negative alpha asks mesh.wgsl for the rim light)
 const SELECTED: [f32; 4] = [0.98, 0.52, 0.16, -1.0];
+/// The same in OMSI classic: OMSI 2's editor has what is selected red.
+const SELECTED_CLASSIC: [f32; 4] = [1.0, 0.12, 0.08, -1.0];
+
+static CLASSIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What is selected is drawn red (OMSI classic) or orange.
+pub fn select_in_red(on: bool) {
+    CLASSIC.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn selected_tint() -> [f32; 4] {
+    if CLASSIC.load(std::sync::atomic::Ordering::Relaxed) { SELECTED_CLASSIC } else { SELECTED }
+}
+
 const HOVERED: [f32; 4] = [1.0, 1.0, 1.0, 0.2];
 
 /// Surface codes of the depth pull (see mesh.wgsl).

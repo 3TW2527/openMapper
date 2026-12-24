@@ -35,6 +35,12 @@ pub(crate) fn name_of(ed: &Editor, lib: &Library, id: i64) -> String {
 }
 
 impl SignalWindow {
+    /// Open the window on one of the routes.
+    pub fn open_route(&mut self, i: usize) {
+        self.open = true;
+        self.current = Some(i);
+    }
+
     /// The route shown, or the new one being planned, on the map.
     pub fn paint(&self, ctx: &egui::Context, cam: &crate::camera::Camera, view: egui::Rect) {
         if self.open {

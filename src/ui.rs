@@ -155,6 +155,17 @@ pub enum Action {
     SetCamTune(crate::camera::Tuning),
     SetGraphicsApi(crate::gpu::Api),
     SetOmsiControls(bool),
+    /// "OMSI classic" on or off (`crate::classic`).
+    SetClassic(bool),
+    /// Its "Alt. View Control": the right button turns the view, Shift with it zooms.
+    SetClassicAltView(bool),
+    /// Its Load... and Load directory!: types chosen on the disk come into its lists.
+    ClassicLoad { spline: bool, directory: bool },
+    /// Its Spline-Exp. tab's Export...
+    ClassicExport,
+    /// The timetable's window on a trip; the signal routes' on one of them.
+    ClassicTrip(String),
+    ClassicSignalRoute(Option<usize>),
     /// The set of keys to start from (openMapper's, OMSI 2's editor's or Blender's).
     SetKeySet(crate::controls::Preset),
     SetTileStreaming(bool),
@@ -264,6 +275,8 @@ pub struct UiState {
     pub search: String,
     /// The plan view: looking straight down, north up, the tilt and the turn held.
     pub view_2d: bool,
+    /// OMSI classic's panel of tabs.
+    pub classic: classic_panel::ClassicPanel,
     /// What a bake of an openMapper object makes; whether booleans keep their cutters; the
     /// UV editor open; the lamps of a signal head to make.
     pub bake: crate::ui_mesh::BakeChoice,
@@ -374,6 +387,7 @@ impl Default for UiState {
         UiState {
             search: String::new(),
             view_2d: false,
+            classic: Default::default(),
             bake: Default::default(),
             keep_cutters: false,
             uv_open: false,
@@ -707,6 +721,8 @@ fn theme_choice(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
 }
 
 // (the interface's parts)
+mod classic_links;
+mod classic_panel;
 mod dialogs;
 mod editor_view;
 mod left_panel;

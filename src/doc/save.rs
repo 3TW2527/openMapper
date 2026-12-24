@@ -80,6 +80,7 @@ pub(crate) fn prepare_save(doc: &Document) -> SaveJob {
         desc_dirty: doc.descriptions.dirty,
         source: doc.source.clone(),
     };
+    let details = crate::detail::of_map(doc);
     let copy = Document {
         global: doc.global.clone(),
         tiles: doc
@@ -89,6 +90,7 @@ pub(crate) fn prepare_save(doc: &Document) -> SaveJob {
             .map(|(k, t)| {
                 (*k, super::TileDoc {
                     tile: t.tile.clone(),
+                    detail: details.clone(),
                     terrain: t.terrain.clone(),
                     masks: t.masks.clone(),
                     chrono: Vec::new(),
@@ -240,6 +242,7 @@ pub(crate) fn plan_known(doc: &Document, dir: &Path, all: bool, has_tile: &dyn F
     let mut ops = Vec::new();
     let mut written = Vec::new();
     let map_tex = dir.join("texture").join("map");
+    let details = crate::detail::of_map(doc);
     for (k, t) in doc.tiles.iter() {
         if !t.dirty && !all {
             continue;
@@ -250,7 +253,7 @@ pub(crate) fn plan_known(doc: &Document, dir: &Path, all: bool, has_tile: &dyn F
         own.has_water = t.water.is_some();
         super::unfit_from_world_grid(&mut own, k.1);
         as_version_14(&mut own, 1.0);
-        ops.push(Op::Write(dir.join(&file), utf16(&tile_text(&own))));
+        ops.push(Op::Write(dir.join(&file), utf16(&crate::detail::put(tile_text(&own), &details))));
         ops.push(Op::Write(dir.join(format!("{file}.terrain")), t.terrain.to_bytes()));
         match t.water {
             Some(w) => {

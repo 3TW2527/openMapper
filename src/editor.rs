@@ -452,6 +452,8 @@ pub struct EdgeSnap {
 }
 
 pub struct Editor {
+    /// "OMSI classic": the editor worked the way OMSI 2's own one is.
+    pub classic: crate::classic::Classic,
     pub doc: Option<Document>,
     pub history: History,
     pub tool: Tool,
@@ -881,6 +883,7 @@ pub struct Editor {
 impl Default for Editor {
     fn default() -> Self {
         Editor {
+            classic: Default::default(),
             doc: None,
             history: History::default(),
             tool: Tool::Select,
@@ -1989,6 +1992,10 @@ mod terrain_tools;
 mod tiles;
 mod tools;
 pub mod menu_ops;
+mod classic;
+pub mod classic_edit;
+#[cfg(test)]
+mod classic_tests;
 pub mod hammer;
 
 mod streets;

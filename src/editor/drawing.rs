@@ -51,6 +51,7 @@ impl Editor {
         x.show_technical = self.show_technical || self.tool == Tool::Logic;
         x.lanes_drawn = self.tool == Tool::Logic || self.show_lanes;
         x.hide = self.hide;
+        self.classic_marks(cam, &mut x);
         self.preset_extras(&mut x, cam, assets);
         self.align_extras(&mut x);
         // (the crossing being edited draws its own paths below, not the file's)
