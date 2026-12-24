@@ -19,12 +19,36 @@ impl App {
         omsi_cfg::content_changed();
         // an installation's map that openMapper saved is edited as its copy in the content
         // folder; what OMSI 2's editor changed in the installation's since is offered then
+        // (or, when that is chosen, where it is; the map open now is read again where it is)
+        let dir = cfg.parent().unwrap_or(Path::new("")).to_path_buf();
+        let mut in_place = roots.in_omsi(&dir) && (self.prefs.edit_in_omsi || self.ed.doc.as_ref().is_some_and(|d| d.dir == dir));
         let copy = crate::doc::sync::copy_of(roots, cfg);
+        if let (true, Some(c)) = (in_place, &copy) {
+            // (the content folder's files come before the installation's: with the copy there,
+            // the original would be read half from it)
+            match ask_which_map(&dir, c) {
+                Some(true) => {
+                    if let Err(e) = bin_map(&roots.content, c) {
+                        self.ed.error(format!("{}: {e}", tr("Could not put the copy aside, the map was not opened", "Не удалось убрать копию, карта не открыта")));
+                        crate::logging::busy("");
+                        return;
+                    }
+                    omsi_cfg::content_changed();
+                    self.ui.maps = install::list_maps_of(roots, self.prefs.edit_in_omsi);
+                }
+                Some(false) => in_place = false,
+                None => {
+                    crate::logging::busy("");
+                    return;
+                }
+            }
+        }
+        let copy = copy.filter(|_| !in_place);
         if copy.is_some() {
             self.ed.toast(tr("Opened openMapper's copy of this map in the content folder (the OMSI 2 folder's own is never written)", "Открыта копия этой карты openMapper в папке контента (карта в папке OMSI 2 не изменяется)"));
         }
         let cfg = copy.as_deref().unwrap_or(cfg);
-        let loaded = Document::load(roots, cfg, |_| {});
+        let loaded = if in_place { Document::load_in_place(roots, cfg) } else { Document::load(roots, cfg, |_| {}) };
         match loaded {
             Ok(doc) => {
                 self.prefs.push_recent(cfg);
@@ -910,12 +934,25 @@ impl App {
         let has_start = !doc.global.entry_points.is_empty();
         self.prefs.push_recent(&cfg);
         if let Some(r) = &self.roots {
-            self.ui.maps = install::list_maps(r);
+            self.ui.maps = install::list_maps_of(r, self.prefs.edit_in_omsi);
         }
+        // (a map edited in the OMSI 2 folder: the objects and roads made for it lie in the content
+        // folder, which OMSI 2 does not know, so they go along)
+        let brought = self.roots.as_ref().filter(|r| r.in_omsi(&doc.dir)).map(|r| crate::export::bring_along(&crate::export::plan(doc, r), &r.omsi));
         // (kept as a version in the map's history)
         let steps = self.ed.history.steps().0.into_iter().map(str::to_string).collect();
         self.ui.vcs.saved(doc, steps, &self.collab.name);
         self.ed.toast(format!("{} {dir}", tr("Saved:", "Сохранено:")));
+        match brought {
+            Some(Ok((n, other))) => {
+                log::info!("saved in the OMSI 2 folder: {n} files of the content folder brought along, {} left as OMSI 2 has them", other.len());
+                if let Some(f) = other.first() {
+                    self.ed.toast(format!("{} {f} ({})", tr("OMSI 2 has files of its own that look different from yours in the content folder; they were left alone:", "В OMSI 2 есть свои файлы, отличающиеся от ваших в папке контента; они не тронуты:"), other.len()));
+                }
+            }
+            Some(Err(e)) => self.ed.error(format!("{}: {e}", tr("The map is saved, but not all files made for it could be copied into OMSI 2", "Карта сохранена, но не все сделанные для неё файлы удалось скопировать в OMSI 2"))),
+            None => {}
+        }
         let gone = self.ed.clean_junction_files();
         if gone > 0 {
             log::info!("removed {gone} unused junction file(s)");
@@ -1056,7 +1093,8 @@ impl App {
         if self.ed.doc.is_none() {
             return;
         }
-        if !self.prefs.omsi2_copy_ok {
+        let there = self.roots.as_ref().zip(self.ed.doc.as_ref()).is_some_and(|(r, d)| r.in_omsi(&d.dir));
+        if !self.prefs.omsi2_copy_ok && !there {
             let yes = rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Warning)
                 .set_title("openMapper")
@@ -1338,7 +1376,7 @@ impl App {
                 self.ed.history.clear();
                 self.crossing.map_gone();
                 if let Some(r) = &self.roots {
-                    self.ui.maps = install::list_maps(r);
+                    self.ui.maps = install::list_maps_of(r, self.prefs.edit_in_omsi);
                 }
             }
             Action::Quit => {
@@ -1683,7 +1721,7 @@ impl App {
                 if let Some(r) = &self.roots {
                     match copy_map(r, &cfg) {
                         Ok(to) => {
-                            self.ui.maps = install::list_maps(r);
+                            self.ui.maps = install::list_maps_of(r, self.prefs.edit_in_omsi);
                             self.ui.welcome_pick = Some(to);
                         }
                         Err(e) => self.ed.error(format!("{}: {e:#}", tr("Could not copy the map", "Не удалось скопировать карту"))),
@@ -1694,7 +1732,7 @@ impl App {
                 if let Some(r) = &self.roots {
                     match bin_map(&r.content, &cfg) {
                         Ok(()) => {
-                            self.ui.maps = install::list_maps(r);
+                            self.ui.maps = install::list_maps_of(r, self.prefs.edit_in_omsi);
                             self.ui.welcome_pick = None;
                         }
                         Err(e) => self.ed.error(format!("{}: {e:#}", tr("Could not move the map", "Не удалось перенести карту"))),
@@ -1818,6 +1856,18 @@ impl App {
                     tr("OMSI classic: the tabs on the right work as in OMSI 2's editor. N new, R turn, G move, Ctrl docks; openMapper's own layout is under View", "OMSI classic: вкладки справа работают как в редакторе OMSI 2. N создать, R повернуть, G переместить, Ctrl пристыковать; собственный вид openMapper в меню «Вид»")
                 } else {
                     tr("openMapper's own layout; OMSI classic is under View", "Собственный вид openMapper; OMSI classic в меню «Вид»")
+                });
+            }
+            Action::SetEditInOmsi(on) => {
+                self.prefs.edit_in_omsi = on;
+                self.prefs.save();
+                if let Some(r) = &self.roots {
+                    self.ui.maps = install::list_maps_of(r, on);
+                }
+                self.ed.toast(if on {
+                    tr("Maps of the OMSI 2 folder are now edited there, from the next time one is opened. What a save replaces is kept in OMSI 2\\openMapper\\backups", "Карты папки OMSI 2 теперь правятся прямо там, начиная со следующего открытия. Заменённое при сохранении хранится в OMSI 2\\openMapper\\backups")
+                } else {
+                    tr("Maps of the OMSI 2 folder are now edited as copies, from the next time one is opened", "Карты папки OMSI 2 теперь правятся как копии, начиная со следующего открытия")
                 });
             }
             Action::SetClassicAltView(on) => {
@@ -2022,5 +2072,32 @@ impl App {
                 }
             }
         }
+    }
+}
+
+/// A map of the OMSI 2 folder is to be opened there, and openMapper has a copy of it: true the
+/// original (the copy is put aside), false the copy, None neither.
+fn ask_which_map(dir: &Path, copy: &Path) -> Option<bool> {
+    if std::env::var_os("OPENMAPPER_SHOT").is_some() {
+        return Some(false);
+    }
+    let answer = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("openMapper")
+        .set_buttons(rfd::MessageButtons::YesNoCancel)
+        .set_description(format!(
+            "{}\n\n{}\n{}",
+            tr(
+                "openMapper has its own copy of this map, and what was changed there is not in the OMSI 2 folder. Open the original in the OMSI 2 folder?\n\nYes: the original. The copy is moved into openMapper\\bin\\maps in the content folder, where it is kept.\nNo: the copy, as until now.",
+                "У openMapper есть своя копия этой карты, и сделанных в ней изменений нет в папке OMSI 2. Открыть оригинал в папке OMSI 2?\n\nДа: оригинал. Копия переносится в openMapper\\bin\\maps в папке контента и хранится там.\nНет: копию, как до сих пор."
+            ),
+            dir.display(),
+            copy.parent().unwrap_or(copy).display()
+        ))
+        .show();
+    match answer {
+        rfd::MessageDialogResult::Yes => Some(true),
+        rfd::MessageDialogResult::No => Some(false),
+        _ => None,
     }
 }

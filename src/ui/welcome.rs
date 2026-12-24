@@ -91,7 +91,7 @@ pub fn welcome(root: &mut egui::Ui, st: &mut UiState, prefs: &Prefs, omsi: Optio
                                     let folder_of = |p: &std::path::Path| p.parent().and_then(|d| d.file_name()).map(|f| f.to_string_lossy().to_lowercase());
                                     let mut recent: Vec<PathBuf> = Vec::new();
                                     for p in prefs.recent.iter().map(PathBuf::from).filter(|p| p.is_file()) {
-                                        let p = st.maps.iter().find(|m| m.in_content && folder_of(&m.cfg) == folder_of(&p) && !p.starts_with(m.cfg.parent().unwrap_or(&m.cfg))).map(|m| m.cfg.clone()).unwrap_or(p);
+                                        let p = st.maps.iter().find(|m| !prefs.edit_in_omsi && m.in_content && folder_of(&m.cfg) == folder_of(&p) && !p.starts_with(m.cfg.parent().unwrap_or(&m.cfg))).map(|m| m.cfg.clone()).unwrap_or(p);
                                         if !recent.contains(&p) {
                                             recent.push(p);
                                         }
@@ -109,7 +109,7 @@ pub fn welcome(root: &mut egui::Ui, st: &mut UiState, prefs: &Prefs, omsi: Optio
                                         if recent.contains(&m.cfg) {
                                             continue;
                                         }
-                                        rows.push((m.name.clone(), m.cfg.clone(), if m.in_content { tr("content folder", "папка контента") } else { tr("OMSI 2 (saved as copy)", "OMSI 2 (сохр. копией)") }));
+                                        rows.push((m.name.clone(), m.cfg.clone(), if m.in_content { tr("content folder", "папка контента") } else if prefs.edit_in_omsi { "OMSI 2" } else { tr("OMSI 2 (saved as copy)", "OMSI 2 (сохр. копией)") }));
                                     }
                                     // (one picture read a frame: the list shows at once)
                                     let mut read_one = false;
@@ -191,8 +191,10 @@ pub fn welcome(root: &mut egui::Ui, st: &mut UiState, prefs: &Prefs, omsi: Optio
                                 if let (Some(p), true) = (open, r.clicked() || enter) {
                                     actions.push(Action::Open(p));
                                 }
-                                ui.add(egui::Label::new(RichText::new(tr("Double-click a map to open it. Maps of OMSI 2 are saved as a copy into openOMSI's content folder; the original stays untouched.", "Двойной клик: открыть карту. Карты OMSI 2 сохраняются копией в папку контента openOMSI; оригинал не меняется.")).small().color(pal().text_dim)).wrap());
+                                ui.add(egui::Label::new(RichText::new(if prefs.edit_in_omsi { tr("Double-click a map to open it. Maps of OMSI 2 are opened and saved in the OMSI 2 folder itself.", "Двойной клик: открыть карту. Карты OMSI 2 открываются и сохраняются в самой папке OMSI 2.") } else { tr("Double-click a map to open it. Maps of OMSI 2 are saved as a copy into openOMSI's content folder; the original stays untouched.", "Двойной клик: открыть карту. Карты OMSI 2 сохраняются копией в папку контента openOMSI; оригинал не меняется.") }).small().color(pal().text_dim)).wrap());
                             });
+                            ui.add_space(4.0);
+                            super::edit_in_omsi_switch(ui, prefs, actions);
                         });
                         ui.add_space(12.0);
                         // the actions: a new map first (the one way in that needs nothing yet),

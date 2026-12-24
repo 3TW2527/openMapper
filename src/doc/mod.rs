@@ -388,6 +388,16 @@ impl Document {
         Ok(doc)
     }
 
+    /// Read a map to be saved where it is, also one of the installation.
+    pub fn load_in_place(roots: &crate::install::Roots, cfg: &Path) -> anyhow::Result<Document> {
+        let mut doc = Self::load(roots, cfg, |_| {})?;
+        if let Some(src) = doc.source.take() {
+            doc.dir = src;
+            doc.global_dirty = false;
+        }
+        Ok(doc)
+    }
+
     /// The folder its chrono scenarios are in (the saved copy's, else the one it was read from).
     pub fn chrono_root(&self) -> PathBuf {
         let own = crate::doc::safe::own_path(&self.dir, "Chrono");

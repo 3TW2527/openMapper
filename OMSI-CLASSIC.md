@@ -6,8 +6,22 @@ whoever gets the program from you must be able to get this source too.
 
 Start `openmapper.exe`. It has its own settings (`%USERPROFILE%\.openomsi\openmapper-classic.json`,
 at the first start a copy of openMapper's), so an openMapper installed beside it stays as it is.
-Updates are off: openMapper's own releases have no OMSI classic. Saving a map writes to that map,
-so keep a copy of one you care about.
+Updates are off: openMapper's own releases have no OMSI classic.
+
+## Editing the maps in the OMSI 2 folder
+
+As it comes, a map of OMSI 2 is saved as a copy in `%USERPROFILE%\.openomsi\content\maps` and the
+original stays untouched. Switch on **Edit maps directly in the OMSI 2 folder** (on the start screen
+under the list of maps, or in the Extras menu) to open and save the maps in OMSI 2 itself. It counts
+from the next map you open.
+
+- If there is a copy of the map already, you are asked which to open. Choosing the original moves the
+  copy to `content\openMapper\bin\maps`; what you changed in the copy is not put into the original.
+- What a save replaces is kept in `OMSI 2\openMapper\backups` (the last 10 saves of each map), and
+  the map's history, from how it was when you first opened it there, in `OMSI 2\openMapper\history`.
+- Objects and roads made or changed for the map lie in the content folder. A save copies those the map
+  uses into OMSI 2, but never over a file OMSI 2 has of its own.
+- Do not have the map open in OMSI 2 or its editor while you save it here.
 
 ## The everyday things
 

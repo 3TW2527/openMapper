@@ -110,6 +110,54 @@ fn map_picture_is_omsi_sized() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A map of the OMSI 2 folder edited there: the save goes to it, no copy is made, what was
+/// replaced is kept, and what was made for it in the content folder comes along without
+/// replacing a file of OMSI 2's own.
+#[test]
+fn a_map_of_omsi_is_saved_where_it_is() {
+    let roots = crate::doc::tests::scratch("inplace");
+    let _ = std::fs::remove_dir_all(&roots.content);
+    let base = roots.content.join("test");
+    let roots = Roots { omsi: base.join("OMSI 2"), content: base.join("content") };
+    let mut doc = crate::doc::tests::sample_map(&roots);
+    doc.dir = roots.omsi.join("maps").join("Town");
+    crate::doc::save(&mut doc).unwrap();
+    let cfg = doc.dir.join("global.cfg");
+    assert!(roots.in_omsi(&doc.dir) && roots.in_omsi(&base.join("omsi 2").join("Maps").join("Town")));
+    assert!(!roots.in_omsi(&roots.content.join("maps").join("Town")));
+
+    // (as a copy, the default)
+    let copy = Document::load(&roots, &cfg, |_| {}).unwrap();
+    assert_eq!(copy.dir, roots.content.join("maps").join("Town"));
+    // where it is
+    let mut doc = Document::load_in_place(&roots, &cfg).unwrap();
+    assert!(doc.dir == cfg.parent().unwrap() && doc.source.is_none() && !doc.is_dirty());
+    doc.global.friendly_name = "Changed in place".into();
+    doc.global_dirty = true;
+    crate::doc::save(&mut doc).unwrap();
+    assert!(!roots.content.join("maps").join("Town").exists(), "no copy");
+    assert_eq!(Document::load_in_place(&roots, &cfg).unwrap().global.friendly_name, "Changed in place");
+    assert!(crate::doc::safe::backups_of(&doc.dir).starts_with(roots.omsi.join("openMapper")) && crate::doc::safe::backups_of(&doc.dir).is_dir());
+
+    let put = |root: &Path, rel: &str, text: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    let mut plan = crate::export::Plan::default();
+    for (rel, text) in [("Splines/openMapper/a.sli", "new"), ("Splines/Marcel/own.sli", "mine"), ("Splines/Marcel/stock.sli", "changed by me"), ("maps/Town/global.cfg", "never")] {
+        put(&roots.content, rel, text);
+        plan.files.insert(rel.into(), roots.content.join(rel));
+    }
+    put(&roots.omsi, "Splines/Marcel/stock.sli", "stock");
+    let (n, left) = crate::export::bring_along(&plan, &roots.omsi).unwrap();
+    assert_eq!((n, left), (2, vec!["Splines/Marcel/stock.sli".to_string()]));
+    let read = |rel: &str| std::fs::read_to_string(roots.omsi.join(rel)).unwrap();
+    assert_eq!((read("Splines/openMapper/a.sli").as_str(), read("Splines/Marcel/stock.sli").as_str()), ("new", "stock"));
+    assert_eq!(Document::load_in_place(&roots, &cfg).unwrap().global.friendly_name, "Changed in place");
+    let _ = std::fs::remove_dir_all(base.parent().unwrap());
+}
+
 #[test]
 fn a_map_is_copied_under_a_new_name_and_moved_to_the_bin() {
     let roots = crate::doc::tests::scratch("copymap");

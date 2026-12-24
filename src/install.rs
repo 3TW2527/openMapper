@@ -136,6 +136,9 @@ pub struct Prefs {
     /// The user agreed that test drives in OMSI 2 itself copy the map into its folder.
     #[serde(default)]
     pub omsi2_copy_ok: bool,
+    /// Maps of the OMSI 2 folder are edited where they are, not as copies in the content folder.
+    #[serde(default)]
+    pub edit_in_omsi: bool,
     /// What the Test drive window was last set to.
     #[serde(default)]
     pub drive: crate::drive::DriveSettings,
@@ -503,6 +506,13 @@ impl Roots {
         [&self.content, &self.omsi]
     }
 
+    /// The map folder is one of the installation's own (`Prefs::edit_in_omsi`).
+    pub fn in_omsi(&self, map_dir: &Path) -> bool {
+        // (a file dialog may spell a folder's name another way than the settings do)
+        let low = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase().replace('\\', "/"));
+        low(map_dir).starts_with(low(&self.omsi.join("maps"))) && !low(map_dir).starts_with(low(&self.content))
+    }
+
     /// A path relative to whichever root has it (the content folder first).
     pub fn resolve(&self, rel: &str) -> PathBuf {
         let c = omsi_cfg::resolve_path(&self.content, rel);
@@ -524,6 +534,12 @@ pub struct MapEntry {
 
 /// Every map of both roots (a map in the content folder hides the installation's copy).
 pub fn list_maps(roots: &Roots) -> Vec<MapEntry> {
+    list_maps_of(roots, false)
+}
+
+/// The maps; with `both` an installation's map is listed also where the content folder has
+/// one of the same folder name (`Prefs::edit_in_omsi`).
+pub fn list_maps_of(roots: &Roots, both: bool) -> Vec<MapEntry> {
     let mut out: Vec<MapEntry> = Vec::new();
     for (i, root) in roots.all().iter().enumerate() {
         let dir = root.join("maps");
@@ -535,7 +551,7 @@ pub fn list_maps(roots: &Roots) -> Vec<MapEntry> {
                 continue;
             }
             let folder = e.file_name().to_string_lossy().to_string();
-            if out.iter().any(|m| m.cfg.parent().and_then(|d| d.file_name()).map(|f| f.to_string_lossy().eq_ignore_ascii_case(&folder)).unwrap_or(false)) {
+            if !both && out.iter().any(|m| m.cfg.parent().and_then(|d| d.file_name()).map(|f| f.to_string_lossy().eq_ignore_ascii_case(&folder)).unwrap_or(false)) {
                 continue;
             }
             let name = friendly_name(&cfg).unwrap_or_else(|| folder.clone());

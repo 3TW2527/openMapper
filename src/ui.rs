@@ -159,6 +159,8 @@ pub enum Action {
     SetClassic(bool),
     /// Its "Alt. View Control": the right button turns the view, Shift with it zooms.
     SetClassicAltView(bool),
+    /// Maps of the OMSI 2 folder edited there, not as copies.
+    SetEditInOmsi(bool),
     /// Its Load... and Load directory!: types chosen on the disk come into its lists.
     ClassicLoad { spline: bool, directory: bool },
     /// Its Spline-Exp. tab's Export...
@@ -737,6 +739,14 @@ pub use editor_view::*;
 use left_panel::*;
 pub(crate) use right_panel::*;
 pub use welcome::*;
+
+/// The switch that has maps of the OMSI 2 folder edited there (`Prefs::edit_in_omsi`).
+pub(crate) fn edit_in_omsi_switch(ui: &mut egui::Ui, prefs: &Prefs, actions: &mut Vec<Action>) {
+    let mut on = prefs.edit_in_omsi;
+    if ui.checkbox(&mut on, tr("Edit maps directly in the OMSI 2 folder", "Править карты прямо в папке OMSI 2")).on_hover_text(tr("On: opening and saving use the map in OMSI 2 itself, no copy is made. What a save replaces is kept in OMSI 2\\openMapper\\backups. Off: a copy in the content folder is edited", "Вкл.: открывается и сохраняется карта в самом OMSI 2, копия не создаётся. Заменённое при сохранении хранится в OMSI 2\\openMapper\\backups. Выкл.: правится копия в папке контента")).changed() {
+        actions.push(Action::SetEditInOmsi(on));
+    }
+}
 
 #[cfg(test)]
 mod quick_tests;

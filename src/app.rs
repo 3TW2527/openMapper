@@ -382,9 +382,9 @@ impl App {
         self.lib.start_scan(&roots);
         // (every map's global.cfg is read to name it: a long list on a slow disk is not waited for)
         let (tx, rx) = std::sync::mpsc::channel();
-        let listed = roots.clone();
+        let (listed, both) = (roots.clone(), self.prefs.edit_in_omsi);
         std::thread::spawn(move || {
-            let _ = tx.send(install::list_maps(&listed));
+            let _ = tx.send(install::list_maps_of(&listed, both));
         });
         self.maps_scan = Some(rx);
         self.ui.favourites = self.prefs.favourites.clone();

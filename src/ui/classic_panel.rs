@@ -895,6 +895,7 @@ pub(super) fn classic_menus(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor
         if check(ui, &mut alt, "Alt. View Control").on_hover_text(tr("The right button turns the view, Shift with it zooms: no need to press the wheel", "Правая кнопка вращает вид, с Shift приближает: колесо нажимать не нужно")).changed() {
             actions.push(Action::SetClassicAltView(alt));
         }
+        super::edit_in_omsi_switch(ui, prefs, actions);
         if menu_item(ui, Icon::Keyboard, tr("Controls", "Управление"), "", true) {
             st.help_open = true;
             st.settings_tab = 3;

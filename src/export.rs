@@ -104,6 +104,21 @@ impl Collector<'_> {
         }
     }
 
+    /// Pack a map edited in the installation.
+    fn pack_omsi_map(&mut self, dir: &Path) {
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Some(r) = rel_of(&p, &self.roots.omsi) {
+                    self.pack(&p, &r);
+                }
+            }
+        }
+    }
+
     /// A file the map uses (relative to the game's folder); `folder`: its whole folder comes
     /// along (an object's or a vehicle's model, textures, scripts and sounds lie beside it).
     fn file(&mut self, rel: &str, folder: bool) {
@@ -208,7 +223,11 @@ impl Collector<'_> {
 pub fn plan(doc: &Document, roots: &Roots) -> Plan {
     let mut c = Collector { roots, plan: Plan::default(), seen: BTreeSet::new() };
     // the map's own folder, all of it
-    c.pack_dir(&doc.dir);
+    if roots.in_omsi(&doc.dir) {
+        c.pack_omsi_map(&doc.dir);
+    } else {
+        c.pack_dir(&doc.dir);
+    }
     crate::geo::export_filter(&doc.dir, &mut c.plan.files);
     // its scripts for openOMSI, if it has them: the project, and its Rust plugin built
     if let Some(folder) = doc.dir.file_name() {
@@ -332,6 +351,26 @@ pub fn install_into(plan: &Plan, omsi: &Path) -> anyhow::Result<(usize, usize)> 
         copied += 1;
     }
     Ok((copied, same))
+}
+
+/// A map saved in the OMSI 2 folder: what it uses of the content folder put there too. What
+/// openMapper made is renewed; any other file OMSI 2 has already is never replaced. (how many
+/// were copied, those that differ and were left)
+pub fn bring_along(plan: &Plan, omsi: &Path) -> anyhow::Result<(usize, Vec<String>)> {
+    let (mut new, mut other) = (Plan::default(), Vec::new());
+    for (rel, src) in &plan.files {
+        let low = rel.to_lowercase();
+        if low.starts_with("maps/") || low.starts_with("plugins/") {
+            continue;
+        }
+        let dst = rel.split('/').fold(omsi.to_path_buf(), |p, part| p.join(part));
+        if !dst.exists() || low.split('/').any(|p| p == "openmapper") {
+            new.files.insert(rel.clone(), src.clone());
+        } else if std::fs::metadata(src)?.len() != std::fs::metadata(&dst)?.len() || std::fs::read(src)? != std::fs::read(&dst)? {
+            other.push(rel.clone());
+        }
+    }
+    Ok((install_into(&new, omsi)?.0, other))
 }
 
 /// Export the saved map to `out`.

@@ -6140,3 +6140,12 @@ Off: openMapper's own layout	关闭：openMapper 自己的界面
 OMSI classic	OMSI classic
 The editor laid out and worked as OMSI 2's own: its tabs on the right, its mouse and keys, nothing done by itself unless switched on	版面与操作方式与 OMSI 2 编辑器相同：右侧选项卡、相同的鼠标与按键操作，除非开启，否則不会自动处理任何事
 This is the OMSI classic build: openMapper's updates would replace it, so they are off	这是 OMSI classic 版本：openMapper 的更新会将它取代，因此已停用更新
+Could not put the copy aside, the map was not opened	无法将副本移开，地图未打开
+OMSI 2 has files of its own that look different from yours in the content folder; they were left alone:	OMSI 2 有自己的文件与您内容文件夹中的不同，已保留 OMSI 2 的文件：
+The map is saved, but not all files made for it could be copied into OMSI 2	地图已保存，但并非所有为它制作的文件都能复制到 OMSI 2
+Maps of the OMSI 2 folder are now edited there, from the next time one is opened. What a save replaces is kept in OMSI 2\\openMapper\\backups	OMSI 2 文件夹的地图现在会直接编辑，从下次打开起生效。保存时被替换的文件保留在 OMSI 2\\openMapper\\backups
+Maps of the OMSI 2 folder are now edited as copies, from the next time one is opened	OMSI 2 文件夹的地图现在会以副本编辑，从下次打开起生效
+openMapper has its own copy of this map, and what was changed there is not in the OMSI 2 folder. Open the original in the OMSI 2 folder?\n\nYes: the original. The copy is moved into openMapper\\bin\\maps in the content folder, where it is kept.\nNo: the copy, as until now.	openMapper 已有此地图的副本，在副本中所作的更改不在 OMSI 2 文件夹内。要打开 OMSI 2 文件夹中的原图吗？\n\n是：打开原图。副本会移到内容文件夹的 openMapper\\bin\\maps 并保留在那里。\n否：照旧打开副本。
+Edit maps directly in the OMSI 2 folder	直接编辑 OMSI 2 文件夹中的地图
+On: opening and saving use the map in OMSI 2 itself, no copy is made. What a save replaces is kept in OMSI 2\\openMapper\\backups. Off: a copy in the content folder is edited	开启：直接打开及保存 OMSI 2 内的地图，不会创建副本。保存时被替换的文件保留在 OMSI 2\\openMapper\\backups。关闭：编辑内容文件夹中的副本
+Double-click a map to open it. Maps of OMSI 2 are opened and saved in the OMSI 2 folder itself.	双击即可打开地图。OMSI 2 的地图会直接在 OMSI 2 文件夹中打开及保存。
