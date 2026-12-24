@@ -45,6 +45,8 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
 
 ## Not as in the original
 
+- A track belongs to one trip and has its name. New Trip: click the stops, the track is found by
+  itself. New Track: click the paths one after the other, then add the stops; the trip is made with it.
 - Tracks & Trips, Signal Rts and Chrono list what there is; editing opens openMapper's windows.
 - Spline-Exp. writes the splines as a tile file has them, not in the original's own format.
 - There is no Create Roadmap/Lightmap, Find Zero-Splines, Background Image, Convert to World

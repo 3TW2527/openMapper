@@ -1877,6 +1877,12 @@ impl App {
             Action::ClassicLoad { spline, directory } => self.classic_load(spline, directory),
             Action::ClassicExport => self.classic_export(),
             Action::ClassicTrip(name) => self.tt.open_trip(&name),
+            Action::ClassicNewTrip(by_paths) => {
+                self.tt.open_new(by_paths);
+                if by_paths {
+                    self.ed.show_lanes = true;
+                }
+            }
             Action::ClassicSignalRoute(i) => match i {
                 Some(i) => self.signals.open_route(i),
                 None => self.signals.open = true,

@@ -167,6 +167,8 @@ pub enum Action {
     ClassicExport,
     /// The timetable's window on a trip; the signal routes' on one of them.
     ClassicTrip(String),
+    /// A new trip in the timetable window: its paths picked first (true), or its stops.
+    ClassicNewTrip(bool),
     ClassicSignalRoute(Option<usize>),
     /// The set of keys to start from (openMapper's, OMSI 2's editor's or Blender's).
     SetKeySet(crate::controls::Preset),

@@ -684,21 +684,31 @@ fn trips_tab(ui: &mut egui::Ui, st: &mut UiState, p: &mut ClassicPanel, ed: &mut
     let Some(doc) = ed.doc.as_ref() else { return };
     let tt = &doc.timetable;
     ui.add_space(4.0);
-    ui.label(RichText::new(format!("{} ({})", tr("Trips", "Рейсы"), tt.trips.len())).strong());
+    ui.label(RichText::new(format!("{} ({})", "Trips", tt.trips.len())).strong());
     ui.label(RichText::new(tr("Click one to edit its stops, its track and its times", "Щёлкните рейс, чтобы изменить остановки, путь и время")).small().color(pal().text_dim));
     ui.add(egui::TextEdit::singleline(&mut p.trip_filter).hint_text(tr("Filter", "Фильтр")).desired_width(f32::INFINITY));
     let f = p.trip_filter.trim().to_lowercase();
     let rows: Vec<(String, String)> = tt.trips.iter().map(|t| (format!("{}{}{}", t.name, if t.line.is_empty() { String::new() } else { format!(" · {}", t.line) }, if t.terminus.is_empty() { String::new() } else { format!(" · {}", t.terminus) }), t.name.clone())).filter(|r| f.is_empty() || r.0.to_lowercase().contains(&f)).collect();
+    if ui.add(egui::Button::new("New Trip").min_size(Vec2::new(ui.available_width(), 24.0))).on_hover_text(tr("Then click its stops in the view, in the order the bus calls at them: the track between them is found by itself", "Затем щёлкайте остановки в виде по порядку: путь между ними находится сам")).clicked() {
+        actions.push(Action::ClassicNewTrip(false));
+    }
     listed(ui, "classic trips", rows.len(), 300.0, |ui, i| {
         if ui.add(egui::Button::selectable(false, &rows[i].0).truncate()).clicked() {
             actions.push(Action::ClassicTrip(rows[i].1.clone()));
         }
     });
     ui.add_space(4.0);
-    ui.label(RichText::new(format!("{} ({})", tr("Tracks", "Пути"), tt.tracks.len())).strong());
-    let names: Vec<String> = tt.tracks.iter().map(|t| format!("{} · {}", t.path.file_stem().unwrap_or_default().to_string_lossy(), t.entries.len())).filter(|n| f.is_empty() || n.to_lowercase().contains(&f)).collect();
+    ui.label(RichText::new(format!("{} ({})", "Tracks", tt.tracks.len())).strong());
+    ui.label(RichText::new(tr("A track belongs to the trip of the same name", "Путь принадлежит рейсу с тем же именем")).small().color(pal().text_dim));
+    if ui.add(egui::Button::new("New Track").min_size(Vec2::new(ui.available_width(), 24.0))).on_hover_text(tr("Then click its paths in the view, one after the other, and add the stops afterwards. It makes a trip of the same name with it", "Затем щёлкайте его пути в виде один за другим, остановки добавьте после. Вместе с ним создаётся рейс с тем же именем")).clicked() {
+        actions.push(Action::ClassicNewTrip(true));
+    }
+    let names: Vec<(String, String)> = tt.tracks.iter().map(|t| (crate::timetable::track_name(t), t.entries.len())).map(|(n, k)| (format!("{n} · {k}"), n)).filter(|n| f.is_empty() || n.0.to_lowercase().contains(&f)).collect();
     listed(ui, "classic tracks", names.len(), 200.0, |ui, i| {
-        ui.add(egui::Label::new(&names[i]).truncate());
+        let (text, name) = &names[i];
+        if ui.add_enabled(tt.trip(name).is_some(), egui::Button::selectable(false, text).truncate()).clicked() {
+            actions.push(Action::ClassicTrip(name.clone()));
+        }
     });
 }
 

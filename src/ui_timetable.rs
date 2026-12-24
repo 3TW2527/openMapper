@@ -81,6 +81,8 @@ pub struct TimetableUi {
     map: Option<std::path::PathBuf>,
     want_line: Option<String>,
     want_trip: Option<String>,
+    /// A new trip is asked for: its paths are picked first (true) or its stops.
+    want_new: Option<bool>,
     /// The line's tours are shown (else its trips).
     tours_tab: bool,
     fill_from: (u32, u32),
@@ -152,6 +154,13 @@ impl TimetableUi {
     pub fn open_trip(&mut self, trip: &str) {
         self.open = true;
         self.want_trip = Some(trip.to_string());
+    }
+
+    /// Open the window on a new trip, a click in the view adding to it: a path to its track
+    /// (`by_paths`), or a stop.
+    pub fn open_new(&mut self, by_paths: bool) {
+        self.open = true;
+        self.want_new = Some(by_paths);
     }
 
     /// Open the window on a line (`OPENMAPPER_TIMETABLE`, for checks; empty: the first).
@@ -378,8 +387,8 @@ impl TimetableUi {
         };
         if self.map.as_ref() != Some(&dir) {
             // another map: start afresh
-            let (open, want_line, want_trip, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.want_trip.take(), self.tours_tab, self.holidays_open);
-            *self = TimetableUi { open, want_line, want_trip, tours_tab, holidays_open, map: Some(dir), ..TimetableUi::new() };
+            let (open, want_line, want_trip, want_new, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.want_trip.take(), self.want_new.take(), self.tours_tab, self.holidays_open);
+            *self = TimetableUi { open, want_line, want_trip, want_new, tours_tab, holidays_open, map: Some(dir), ..TimetableUi::new() };
         }
         if !self.open {
             self.picking = false;
@@ -408,14 +417,24 @@ impl TimetableUi {
         // (what it was before this frame's edits, for undo)
         let before = doc.timetable.clone();
         let traffic_before = doc.traffic.clone();
+        if let Some(by_paths) = self.want_new.take() {
+            let name = doc.timetable.add_trip("", if by_paths { "Track" } else { "Trip" }, Vec::new());
+            self.show_all_trips(&doc.timetable);
+            self.trip_filter.clear();
+            self.select_trip(Some(name));
+            (self.way_edit, self.picking) = (by_paths, !by_paths);
+        }
         self.pick_from_view(ed);
         let mut open = self.open;
+        // (OMSI classic: at the side, the roads and stops to click in sight beside it)
+        let classic = ed.classic.on;
+        let (id, pos, size) = if classic { ("timetable window classic", [8.0, 74.0], [560.0, 640.0]) } else { ("timetable window", [310.0, 70.0], [760.0, 760.0]) };
         egui::Window::new(icons::labelled(Icon::Bus, tr("Lines and timetable", "Линии и расписание")))
-            .id(egui::Id::new("timetable window"))
+            .id(egui::Id::new(id))
             .open(&mut open)
-            .default_pos([310.0, 70.0])
-            .default_size([760.0, 760.0])
-            .min_width(560.0)
+            .default_pos(pos)
+            .default_size(size)
+            .min_width(if classic { 480.0 } else { 560.0 })
             .resizable(true)
             .show(ctx, |ui| self.contents(ui, ed, actions));
         self.open = open;

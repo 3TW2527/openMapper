@@ -6146,3 +6146,6 @@ openMapper has its own copy of this map, and what was changed there is not in th
 Edit maps directly in the OMSI 2 folder	直接編輯 OMSI 2 資料夾中的地圖
 On: opening and saving use the map in OMSI 2 itself, no copy is made. What a save replaces is kept in OMSI 2\\openMapper\\backups. Off: a copy in the content folder is edited	開啟：直接開啟及儲存 OMSI 2 內的地圖，不會建立副本。儲存時被取代的檔案保留在 OMSI 2\\openMapper\\backups。關閉：編輯內容資料夾中的副本
 Double-click a map to open it. Maps of OMSI 2 are opened and saved in the OMSI 2 folder itself.	雙擊即可開啟地圖。OMSI 2 的地圖會直接在 OMSI 2 資料夾中開啟及儲存。
+Then click its stops in the view, in the order the bus calls at them: the track between them is found by itself	然後在畫面中按停站次序點擊車站：之間的路徑會自動找出
+A track belongs to the trip of the same name	Track 屬於同名的 Trip
+Then click its paths in the view, one after the other, and add the stops afterwards. It makes a trip of the same name with it	然後在畫面中逐一點擊其路徑，之後再加入車站。會同時建立同名的 Trip
