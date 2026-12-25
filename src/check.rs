@@ -924,7 +924,7 @@ fn timetable_issues(d: &Document, roots: &[PathBuf], out: &mut Vec<Issue>) {
             if tt.by_hand(&trip.name) {
                 continue;
             }
-            let r = crate::timetable::route::find(&net, &pos, d.global.left_hand_traffic, crate::timetable::route::ways_of(tt, &trip.name, &net, &d.order));
+            let r = crate::timetable::route::find_via(&net, &pos, d.global.left_hand_traffic, crate::timetable::route::ways_of(tt, &trip.name, &net, &d.order), &crate::timetable::via::lanes(&net, &tt.vias(&trip.name)));
             if r.ok() {
                 continue;
             }

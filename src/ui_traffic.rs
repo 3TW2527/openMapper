@@ -10,7 +10,7 @@ use crate::i18n::tr;
 use crate::ui::{small_button, check_line as check};
 use crate::icons::{self, Icon};
 use crate::install::Roots;
-use crate::traffic::catalogue::{Catalogue, Item};
+use crate::traffic::catalogue::{self, Catalogue, Item};
 use crate::traffic::{self, File};
 use crate::theme::pal;
 use crate::theme;
@@ -31,7 +31,9 @@ enum Tab {
 pub struct TrafficUi {
     pub open: bool,
     tab: Tab,
-    catalogue: Option<Catalogue>,
+    catalogue: Option<std::sync::Arc<Catalogue>>,
+    /// The catalogue is still being read.
+    reading: bool,
     group: Option<usize>,
     group_name: String,
     filter: String,
@@ -101,14 +103,10 @@ impl TrafficUi {
             return;
         }
         self.hof_roots = roots.cloned();
-        if self.catalogue.is_none() {
-            if let Some(r) = roots {
-                let t0 = std::time::Instant::now();
-                let c = Catalogue::scan(&[r.content.clone(), r.omsi.clone()]);
-                log::info!("traffic: {} vehicles, {} parked cars, {} people ({:.0} ms)", c.vehicles.len(), c.parked.len(), c.humans.len(), t0.elapsed().as_secs_f64() * 1000.0);
-                self.catalogue = Some(c);
-                self.roots = vec![r.omsi.clone()];
-            }
+        if let Some(r) = roots {
+            self.catalogue = catalogue::shared(&[r.content.clone(), r.omsi.clone()]);
+            self.reading = self.catalogue.is_none();
+            self.roots = vec![r.omsi.clone()];
         }
         // (as it was before this frame's edits, for undo)
         let Some(doc) = ed.doc.as_ref() else { return };
@@ -144,6 +142,9 @@ impl TrafficUi {
     }
 
     fn contents(&mut self, ui: &mut egui::Ui, doc: &mut Document) {
+        if self.reading {
+            catalogue::waiting(ui);
+        }
         ui.horizontal(|ui| {
             for (t, icon, label) in [(Tab::Day, Icon::Schedule, tr("Over the day", "По времени суток")), (Tab::Groups, Icon::Traffic, tr("Vehicle groups", "Группы машин")), (Tab::Lists, Icon::Parking, tr("Parked cars and people", "Парковки и люди")), (Tab::Depots, Icon::Flag, tr("Depot files", "Файлы депо"))] {
                 if ui.add(egui::Button::selectable(self.tab == t, icons::labelled(icon, label))).clicked() {
@@ -299,7 +300,7 @@ impl TrafficUi {
         }
         ui.add_space(4.0);
         hint(ui, tr("A vehicle with more weight comes along more often.", "Машина с большим весом встречается чаще."));
-        let cat = self.catalogue.as_ref();
+        let cat = self.catalogue.as_deref();
         let mut remove = None;
         let mut changed = false;
         egui::Grid::new(("cars", i)).num_columns(3).spacing(Vec2::new(8.0, 3.0)).show(ui, |ui| {
@@ -366,7 +367,7 @@ impl TrafficUi {
             }
         }
         hint(ui, tr("The buses it has: a type of bus and the fleet number and plate of each.", "Автобусы депо: тип автобуса, номер и госномер каждого."));
-        let cat = self.catalogue.as_ref();
+        let cat = self.catalogue.as_deref();
         let mut remove_type = None;
         for (k, tg) in g.typgroups.iter_mut().enumerate() {
             ui.add_space(4.0);
@@ -424,6 +425,9 @@ impl TrafficUi {
 
     fn lists_panel(&mut self, ui: &mut egui::Ui, doc: &mut Document) {
         let Some(c) = &self.catalogue else {
+            if self.reading {
+                return;
+            }
             ui.label(RichText::new(tr("The lists can't be read without the OMSI 2 folder.", "Без папки OMSI 2 списки не прочитать.")).color(pal().warn));
             return;
         };

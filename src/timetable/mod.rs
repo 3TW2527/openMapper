@@ -8,9 +8,10 @@ pub mod caruse;
 pub mod network;
 pub mod profile;
 pub mod route;
+pub mod via;
 pub mod way;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use omsi_timetable::{BusStopEntry, Line, StnLink, StnLinkEntry, TimetableData, Track, TrackEntry, Trip};
@@ -55,6 +56,8 @@ pub struct Timetable {
     /// when their stops change, not found again. Their `.ttr` says so in a line the game
     /// passes over ([`BY_HAND`]).
     hand: BTreeSet<String>,
+    /// The trips' waypoints (by lower-case name), not saved: the way found by them is.
+    via: BTreeMap<String, Vec<via::Via>>,
 }
 
 /// The line a track picked by hand carries in its header (text outside a `[keyword]` block,
@@ -172,7 +175,7 @@ impl Timetable {
     /// found for them or what is still to be saved).
     pub fn same_content(&self, o: &Timetable) -> bool {
         let hand_tracks = |t: &Timetable| -> Vec<Track> { t.tracks.iter().filter(|x| t.hand.contains(&key(&track_name(x)))).cloned().collect() };
-        self.lines == o.lines && self.trips == o.trips && self.stops == o.stops && self.calendar == o.calendar && self.car_use == o.car_use && self.hand == o.hand && hand_tracks(self) == hand_tracks(o)
+        self.lines == o.lines && self.trips == o.trips && self.stops == o.stops && self.calendar == o.calendar && self.car_use == o.car_use && self.hand == o.hand && self.via == o.via && hand_tracks(self) == hand_tracks(o)
     }
 
     /// A new line (its name made unique).
@@ -232,6 +235,9 @@ impl Timetable {
                 self.changed.insert(key(&format!("{copy}.ttr")));
                 if self.by_hand(&t) {
                     self.hand.insert(key(&copy));
+                }
+                if let Some(v) = self.via.get(&key(&t)).cloned() {
+                    self.via.insert(key(&copy), v);
                 }
             } else {
                 self.reroute.insert(key(&copy));
@@ -304,6 +310,9 @@ impl Timetable {
         if self.hand.remove(&key(old)) {
             self.hand.insert(key(new));
         }
+        if let Some(v) = self.via.remove(&key(old)) {
+            self.via.insert(key(new), v);
+        }
         for l in &mut self.lines {
             let mut hit = false;
             for t in l.tours.iter_mut().flat_map(|t| t.trips.iter_mut()) {
@@ -343,6 +352,7 @@ impl Timetable {
         }
         self.reroute.remove(&key(name));
         self.hand.remove(&key(name));
+        self.via.remove(&key(name));
         self.mark();
     }
 

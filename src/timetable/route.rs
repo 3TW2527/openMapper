@@ -344,14 +344,22 @@ fn way(found: &HashMap<usize, Reach>, a: usize, b: usize) -> Vec<usize> {
 /// both, on those its stops stand nearer (a tram's stop stands at its track, a bus's at the
 /// kerb).
 pub fn find(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Option<Ways>) -> Route {
+    find_via(net, positions, left_hand, ways, &[])
+}
+
+/// As [`find`], the way taking the paths `vias` as well: after which stop (in order), and the
+/// lanes along the path (one of them is driven).
+pub fn find_via(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Option<Ways>, vias: &[(usize, Vec<usize>)]) -> Route {
+    // (a waypoint says itself what is driven on)
+    let ways = ways.or_else(|| vias.first().and_then(|v| v.1.first()).map(|&l| if net.lanes[l].rail { Ways::Rail } else { Ways::Road }));
     if let Some(w) = ways {
-        return find_on(net, positions, left_hand, w);
+        return find_on(net, positions, left_hand, w, vias);
     }
-    let road = find_on(net, positions, left_hand, Ways::Road);
+    let road = find_on(net, positions, left_hand, Ways::Road, vias);
     if !net.lanes.iter().any(|l| l.rail) {
         return road;
     }
-    let rail = find_on(net, positions, left_hand, Ways::Rail);
+    let rail = find_on(net, positions, left_hand, Ways::Rail, vias);
     let off = |r: &Route| r.stops.iter().map(|s| s.1.off).sum::<f64>();
     let no_road = |r: &Route| r.problems.iter().any(|p| matches!(p, Problem::NoRoad(_)));
     match (road.ok(), rail.ok()) {
@@ -410,90 +418,127 @@ pub fn ways_of(tt: &super::Timetable, name: &str, net: &Network, order: &[TileKe
     }
 }
 
-/// The way through the stops on `ways`, the lanes chosen for all stops at once so that the
-/// whole trip is shortest.
-fn find_on(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Ways) -> Route {
+/// What the way goes through: a stop (its place in the trip) on one of the lanes beside it, or
+/// a waypoint, one of a path's lanes.
+struct Point {
+    /// The stop, or the stop before the waypoint.
+    stop: usize,
+    via: bool,
+    at: DVec3,
+    cands: Vec<(StopOn, f64)>,
+}
+
+/// How a point's candidate is reached best: the cost, the candidate of the point before, the
+/// metres from it, and where along the lane the way goes on from (a waypoint's lane is driven
+/// from its start, or from the stop on it).
+#[derive(Clone, Copy)]
+struct Best {
+    cost: f64,
+    prev: usize,
+    leg: f64,
+    along: f64,
+}
+
+/// The way through the stops (and waypoints) on `ways`, the lanes chosen for all stops at once
+/// so that the whole trip is shortest.
+fn find_on(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Ways, vias: &[(usize, Vec<usize>)]) -> Route {
     let mut r = Route { ways: Some(ways), ..Default::default() };
-    let mut cands: Vec<Vec<(StopOn, f64)>> = Vec::new();
+    let mut points: Vec<Point> = Vec::new();
     for (i, p) in positions.iter().enumerate() {
         match p {
             None => r.problems.push(Problem::NoObject(i)),
             Some(p) => {
-                let c = candidates(net, *p, left_hand, ways);
-                if c.is_empty() {
+                let cands = candidates(net, *p, left_hand, ways);
+                if cands.is_empty() {
                     r.problems.push(Problem::NoRoad(i));
                 }
-                cands.push(c);
+                points.push(Point { stop: i, via: false, at: *p, cands });
+            }
+        }
+        for (_, lanes) in vias.iter().filter(|v| v.0 == i && i + 1 < positions.len()) {
+            let cands: Vec<(StopOn, f64)> = lanes.iter().filter(|&&l| net.lanes[l].rail == ways.rail()).map(|&lane| (StopOn { lane, along: 0.0, off: 0.0 }, 0.0)).collect();
+            if let Some(c) = cands.first() {
+                let lane = &net.lanes[c.0.lane];
+                points.push(Point { stop: i, via: true, at: lane.point_at(lane.length() / 2.0), cands });
             }
         }
     }
-    if !r.problems.is_empty() || cands.is_empty() {
+    if !r.problems.is_empty() || points.is_empty() {
         return r;
     }
-    // best[i][c]: (cost, previous candidate, leg length) of reaching stop i on candidate c
-    let mut best: Vec<Vec<Option<(f64, usize, f64)>>> = vec![cands[0].iter().map(|c| Some((c.1, 0, 0.0))).collect()];
+    // best[i][c]: how point i is reached on candidate c
+    let mut best: Vec<Vec<Option<Best>>> = vec![points[0].cands.iter().map(|c| Some(Best { cost: c.1, prev: 0, leg: 0.0, along: c.0.along })).collect()];
     let mut ways: Vec<HashMap<(usize, usize), Vec<usize>>> = Vec::new();
-    for i in 1..cands.len() {
-        let mut row = vec![None; cands[i].len()];
+    for i in 1..points.len() {
+        let (before, here) = (&points[i - 1], &points[i]);
+        let mut row: Vec<Option<Best>> = vec![None; here.cands.len()];
         let mut leg_ways = HashMap::new();
-        let dist = (positions[i].unwrap() - positions[i - 1].unwrap()).truncate().length();
+        let dist = (here.at - before.at).truncate().length();
         let max = dist * 4.0 + 3000.0;
-        for (pc, prev) in cands[i - 1].iter().enumerate() {
-            let Some((cost0, _, _)) = best[i - 1][pc] else { continue };
-            let found = search(net, prev.0.lane, prev.0.along, max);
-            for (cc, cur) in cands[i].iter().enumerate() {
+        for (pc, prev) in before.cands.iter().enumerate() {
+            let Some(b) = best[i - 1][pc] else { continue };
+            let found = search(net, prev.0.lane, b.along, max);
+            for (cc, cur) in here.cands.iter().enumerate() {
                 let lane = &net.lanes[cur.0.lane];
-                let leg = if cur.0.lane == prev.0.lane && cur.0.along >= prev.0.along {
-                    Some((cost(lane, cur.0.along - prev.0.along), cur.0.along - prev.0.along, vec![cur.0.lane]))
+                let same = cur.0.lane == prev.0.lane;
+                // (a waypoint is on the way already where its path is being driven)
+                let along = if here.via && same { b.along } else { cur.0.along };
+                let leg = if same && along >= b.along {
+                    Some((cost(lane, along - b.along), along - b.along, vec![cur.0.lane]))
                 } else {
-                    found.get(&cur.0.lane).map(|r| (r.cost + cost(lane, cur.0.along), r.metres + cur.0.along, way(&found, prev.0.lane, cur.0.lane)))
+                    found.get(&cur.0.lane).map(|r| (r.cost + cost(lane, along), r.metres + along, way(&found, prev.0.lane, cur.0.lane)))
                 };
-                let Some((c, len, w)) = leg else { continue };
-                let total = cost0 + c + cur.1;
-                if row[cc].map(|(c, _, _)| total < c).unwrap_or(true) {
-                    row[cc] = Some((total, pc, len));
+                let Some((c, leg, w)) = leg else { continue };
+                let total = b.cost + c + cur.1;
+                if row[cc].map(|x| total < x.cost).unwrap_or(true) {
+                    row[cc] = Some(Best { cost: total, prev: pc, leg, along });
                     leg_ways.insert((pc, cc), w);
                 }
             }
         }
         if row.iter().all(|x| x.is_none()) {
-            r.problems.push(Problem::NoWay(i - 1));
+            r.problems.push(Problem::NoWay(before.stop));
             // (the way as far as it was found, to pick the rest of it by hand from there)
-            back(net, &mut r, &cands, &best, &ways);
+            back(net, &mut r, &points, &best, &ways);
             return r;
         }
         best.push(row);
         ways.push(leg_ways);
     }
-    back(net, &mut r, &cands, &best, &ways);
+    back(net, &mut r, &points, &best, &ways);
     r
 }
 
-/// The way through the stops found so far (`best` and `ways` as far as they reach), back
+/// The way through the points found so far (`best` and `ways` as far as they reach), back
 /// from the cheapest last of them, put into `r`.
-fn back(net: &Network, r: &mut Route, cands: &[Vec<(StopOn, f64)>], best: &[Vec<Option<(f64, usize, f64)>>], ways: &[HashMap<(usize, usize), Vec<usize>>]) {
-    // back from the cheapest last stop
+fn back(net: &Network, r: &mut Route, points: &[Point], best: &[Vec<Option<Best>>], ways: &[HashMap<(usize, usize), Vec<usize>>]) {
+    // back from the cheapest last point
     let last = best.len() - 1;
-    let mut c = (0..best[last].len()).filter(|&c| best[last][c].is_some()).min_by(|&a, &b| best[last][a].unwrap().0.total_cmp(&best[last][b].unwrap().0)).unwrap();
-    let mut picks = vec![c; cands.len()];
-    let mut legs = vec![0.0; last];
+    let mut c = (0..best[last].len()).filter(|&c| best[last][c].is_some()).min_by(|&a, &b| best[last][a].unwrap().cost.total_cmp(&best[last][b].unwrap().cost)).unwrap();
+    let mut picks = vec![c; points.len()];
+    let mut metres = vec![0.0; last];
     for i in (1..=last).rev() {
-        let (_, prev, len) = best[i][c].unwrap();
-        legs[i - 1] = len;
-        c = prev;
+        let b = best[i][c].unwrap();
+        metres[i - 1] = b.leg;
+        c = b.prev;
         picks[i - 1] = c;
     }
-    let first = cands[0][picks[0]].0;
+    let first = points[0].cands[picks[0]].0;
     r.lanes.push(first.lane);
     r.stops.push((0, first));
+    let mut leg = 0.0;
     for i in 1..=last {
         let w = &ways[i - 1][&(picks[i - 1], picks[i])];
         // (the leg's way starts on the lane the last one ended on)
         r.lanes.extend(w.iter().skip(1));
-        r.stops.push((r.lanes.len() - 1, cands[i][picks[i]].0));
-        if w.iter().any(|l| net.lanes[*l].against) {
-            r.against.push(i - 1);
+        leg += metres[i - 1];
+        let from = points[i - 1].stop;
+        if w.iter().any(|l| net.lanes[*l].against) && r.against.last() != Some(&from) {
+            r.against.push(from);
+        }
+        if !points[i].via {
+            r.stops.push((r.lanes.len() - 1, points[i].cands[picks[i]].0));
+            r.legs.push(std::mem::take(&mut leg));
         }
     }
-    r.legs = legs;
 }

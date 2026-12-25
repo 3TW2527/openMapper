@@ -158,3 +158,23 @@ fn stock_groups_are_found() {
     let cars = g.iter().find(|g| g.name == "NormalCars").unwrap();
     assert!(cars.vehicles.len() > 5);
 }
+
+/// The catalogue is read on a thread of its own, once: asking for it does not wait.
+#[test]
+fn the_shared_catalogue_does_not_wait() {
+    let dir = std::env::temp_dir().join(format!("openmapper-fleet-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Vehicles/A_Bus/Sound")).unwrap();
+    std::fs::write(dir.join("Vehicles/A_Bus/a.BUS"), "[friendlyname]\r\nMaker\r\nModel\r\nRed\r\n").unwrap();
+    std::fs::write(dir.join("Vehicles/A_Bus/parked.sco"), "").unwrap();
+    std::fs::write(dir.join("Vehicles/A_Bus/Sound/x.wav"), "").unwrap();
+    let roots = [dir.clone()];
+    assert!(catalogue::shared(&roots).is_none());
+    let c = (0..200).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        catalogue::shared(&roots)
+    }).unwrap();
+    assert_eq!((c.vehicles.len(), c.parked.len(), c.humans.len()), (1, 1, 0));
+    assert_eq!(c.vehicles[0].name, "Maker Model (Red)");
+    assert!(std::sync::Arc::ptr_eq(&c, &catalogue::shared(&roots).unwrap()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

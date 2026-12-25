@@ -1279,6 +1279,7 @@ impl App {
             }
         }
         // look again: the new things show in the catalogue
+        crate::traffic::catalogue::forget();
         self.reload_content();
         if let (Some(o), true) = (placed, self.ed.doc.is_some()) {
             self.ed.set_tool(Tool::Objects);

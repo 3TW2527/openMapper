@@ -47,6 +47,9 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
 
 - A track belongs to one trip and has its name. New Trip: click the stops, the track is found by
   itself. New Track: click the paths one after the other, then add the stops; the trip is made with it.
+- To lead a trip's automatic way over a certain road, press the fork icon beside the stop before
+  it and click the path; the rest is still found by itself. Several can be clicked, in driving
+  order. The track found is what is saved, not the waypoint.
 - Tracks & Trips, Signal Rts and Chrono list what there is; editing opens openMapper's windows.
 - Spline-Exp. writes the splines as a tile file has them, not in the original's own format.
 - There is no Create Roadmap/Lightmap, Find Zero-Splines, Background Image, Convert to World

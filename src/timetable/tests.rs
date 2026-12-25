@@ -791,3 +791,48 @@ fn a_junction_put_in_by_a_chrono_scenario_has_lanes() {
     assert!((lane.length() - 10.0).abs() < 0.1, "{}", lane.length());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A waypoint leads the way between two stops over its path, the rest found as ever; it stays
+/// with its stop when stops are put in or taken out.
+#[test]
+fn a_waypoint_leads_the_way() {
+    use super::via::{self, Via};
+    let (net, id) = junction_net();
+    let ids = |r: &route::Route| r.lanes.iter().map(|l| net.lanes[*l].key.id).collect::<Vec<_>>();
+    let at = |pts: &[(f64, f64)]| pts.iter().map(|p| Some(DVec3::new(p.0, p.1, 0.0))).collect::<Vec<_>>();
+    let stops = at(&[(2.5, 50.0), (2.5, 150.0)]);
+    let straight = route::find(&net, &stops, false, None);
+    assert_eq!(ids(&straight), vec![1, 2, 3, 5]);
+    let v = |lane: i64| Via { after: 0, stop: 11, path: net.lanes[id[&lane]].key };
+    let r = route::find_via(&net, &stops, false, None, &via::lanes(&net, &[v(4)]));
+    assert!(r.ok(), "{:?}", r.problems);
+    assert_eq!(ids(&r), vec![1, 2, 4, 5]);
+    assert_eq!((r.stops.len(), r.legs.len()), (2, 1));
+    assert_eq!(r.stops[1].0, 3);
+    assert!((r.legs[0] - (50.0 + 1.0 + net.lanes[id[&4]].length() + 30.0)).abs() < 1e-6, "{:?}", r.legs);
+    // one on the way already, on the first stop's own path or the last's, changes nothing
+    for l in [1, 3, 5] {
+        let r = route::find_via(&net, &stops, false, None, &via::lanes(&net, &[v(l)]));
+        assert_eq!((ids(&r), r.legs.clone()), (ids(&straight), straight.legs.clone()), "via {l}");
+    }
+    // a path gone from the map is passed over; one that leads nowhere is said
+    let gone = Via { path: PathKey { tile: (0, 0), id: 999, path: 0 }, ..v(4) };
+    assert!(via::lanes(&net, &[gone]).is_empty());
+    let r = route::find_via(&net, &stops, false, None, &via::lanes(&net, &[v(6)]));
+    assert_eq!(r.problems, vec![route::Problem::NoWay(0)]);
+
+    let mut tt = Timetable::default();
+    let line = tt.add_line("4");
+    let trip = tt.add_trip(&line, "4_A", vec![10, 11, 12, 13]);
+    tt.set_vias(&trip, vec![Via { after: 1, ..v(4) }]);
+    let before = tt.clone();
+    // a stop put in before it, then its own taken out: on from the stop before
+    tt.trip_mut(&trip).unwrap().stations = vec![9, 10, 11, 12, 13];
+    assert_eq!(tt.vias(&trip).iter().map(|v| v.after).collect::<Vec<_>>(), vec![2]);
+    tt.vias_without_stop(&trip, 2);
+    tt.trip_mut(&trip).unwrap().stations = vec![9, 10, 12, 13];
+    assert_eq!(tt.vias(&trip).iter().map(|v| (v.after, v.stop)).collect::<Vec<_>>(), vec![(1, 10)]);
+    assert!(!before.same_content(&tt));
+    tt.rename_trip(&trip, "4_B").unwrap();
+    assert_eq!(tt.vias("4_b").len(), 1);
+}

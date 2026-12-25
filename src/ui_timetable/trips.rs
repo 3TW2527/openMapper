@@ -16,6 +16,7 @@ impl TimetableUi {
         self.tour = None;
         self.picking = false;
         self.way_edit = false;
+        self.via_edit = None;
         if self.trip.as_ref().map(|t| tt.trip(t).is_none()).unwrap_or(false) {
             self.select_trip(None);
         }

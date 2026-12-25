@@ -6149,3 +6149,8 @@ Double-click a map to open it. Maps of OMSI 2 are opened and saved in the OMSI 2
 Then click its stops in the view, in the order the bus calls at them: the track between them is found by itself	然後在畫面中按停站次序點擊車站：之間的路徑會自動找出
 A track belongs to the trip of the same name	Track 屬於同名的 Trip
 Then click its paths in the view, one after the other, and add the stops afterwards. It makes a trip of the same name with it	然後在畫面中逐一點擊其路徑，之後再加入車站。會同時建立同名的 Trip
+Reading the vehicles of OMSI 2… You can go on working meanwhile.	正在讀取 OMSI 2 的車輛… 期間可繼續工作。
+Waypoint: the way on from this stop must take a path you click	途經點：由此站開出後必須經過你點擊的路徑
+beside a stop makes a waypoint: the way on from it must take the path you click.	（車站旁）可設定途經點：由該站開出後必須經過你點擊的路徑。
+via path	途經路徑
+Click the path the way must take; several in driving order. Click one again to take it out.	點擊必須經過的路徑；如有多條，按行車次序點擊。再次點擊可移除。

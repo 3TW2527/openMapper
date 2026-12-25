@@ -366,5 +366,5 @@ pub fn of_trip(net: &Network, tt: &super::Timetable, name: &str, order: &[TileKe
             return along(net, &lanes, positions, left_hand);
         }
     }
-    super::route::find(net, positions, left_hand, super::route::ways_of(tt, name, net, order))
+    super::route::find_via(net, positions, left_hand, super::route::ways_of(tt, name, net, order), &super::via::lanes(net, &tt.vias(name)))
 }
