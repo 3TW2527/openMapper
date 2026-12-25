@@ -15,6 +15,12 @@
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0--only-2e86ff?style=for-the-badge"></a>
 </p>
 
+> [!NOTE]
+> **This is the OMSI classic fork** of [openMapper](https://github.com/openOMSI-org/openMapper): a second
+> layout with the tabs, mouse and keys of OMSI 2's own editor, and an option to edit maps directly in the
+> OMSI 2 folder. See [OMSI-CLASSIC.md](OMSI-CLASSIC.md). The downloads listed below are openMapper's own
+> releases, which do not include OMSI classic.
+
 > [!WARNING]
 > **Early release. Expect bugs.** openMapper is in an early stage of development: things may be
 > missing, broken or change between versions. Please report problems in
