@@ -261,7 +261,7 @@ fn a_new_line_on_grundorf_saves_and_reads_back() {
     let pos: Vec<Option<DVec3>> = stops.iter().map(|id| stop_world(&doc, &mut files, *id)).collect();
     let r = route::find(&net, &pos, false, None);
     assert!(r.ok(), "{:?}", r.problems);
-    tt.set_route(&trip, r.track(&net, &doc.order), r.links(&net, &doc.order, &stops));
+    tt.set_route(&trip, r.track(&net, &doc.order), r.links(&net, &doc.order, &stops), r.placed());
     tt.lines.iter_mut().find(|l| l.name == line).unwrap().tours.push(omsi_timetable::Tour {
         number: "1".into(),
         ai_group: "Busses".into(),
@@ -277,7 +277,16 @@ fn a_new_line_on_grundorf_saves_and_reads_back() {
     assert!(back.lines.iter().any(|l| l.name == "76"));
     let l = back.lines.iter().find(|l| l.name == "99").unwrap();
     assert_eq!(l.tours[0].trips[0].trip, "99_test");
-    assert_eq!(back.trip("99_test").unwrap().stations, stops);
+    // of OMSI's type 1: its stops on the track it names, in order
+    let t = back.trip("99_test").unwrap();
+    assert_eq!((t.display_name.as_str(), t.stations.len()), ("99_test", 0));
+    assert_eq!(t.stations_legacy.iter().map(|r| r[0].parse::<i64>().unwrap()).collect::<Vec<_>>(), stops);
+    let nums = |i: usize| t.stations_legacy.iter().map(|r| r[i].parse::<f64>().unwrap()).collect::<Vec<_>>();
+    let own = back.tracks.iter().find(|t| track_name(t) == "99_test").unwrap();
+    assert!(nums(1).windows(2).all(|w| w[0] <= w[1]) && nums(5).windows(2).all(|w| w[0] < w[1]), "{:?}", t.stations_legacy);
+    assert!(nums(1).iter().zip(nums(6)).all(|(e, along)| along <= own.entries[*e as usize].values[4] + 0.1), "{:?}", t.stations_legacy);
+    // (and its stops can be changed when the map is opened again)
+    assert_eq!(Timetable::load(&out, &doc.order).trip("99_test").unwrap().stations, stops);
     // openOMSI drives a trip by the track named like it: the stock line's first lanes
     let track = back.tracks.iter().find(|t| track_name(t) == "99_test").unwrap();
     let stock = back.tracks.iter().find(|t| track_name(t) == "76_BH-Kk").unwrap();
@@ -340,6 +349,94 @@ fn a_new_map_routes_on_the_right() {
     let links = north.links(&net, &doc.order, &[10, 11]);
     assert_eq!(links.len(), 1);
     assert_eq!((links[0].length, links[0].params[2], links[0].params[3]), (80.0, 10.0, 40.0));
+    // the trip as saved: OMSI's type 1, its stops on the track named like it. They stand on
+    // the right; the distance leaves the path before the stop's out, as OMSI 2's editor has it
+    let ids: Vec<(TileKey, i64)> = net.stops.iter().map(|s| (s.0, s.1)).collect();
+    let mut tt = Timetable::default();
+    tt.sync_stops(stop_entries(&doc, &ids));
+    let trip = tt.add_trip("1", "1_N", vec![10, 11]);
+    tt.set_route(&trip, tr, links, north.placed());
+    let out = scratch("typ1");
+    save_to(&mut tt, &out, &doc.order).unwrap();
+    let t = omsi_timetable::Trip::load(&out.join("TTData").join("1_N.ttp")).unwrap();
+    assert_eq!((t.display_name.as_str(), t.terminus.as_str(), t.stations.len()), ("1_N", "North East", 0));
+    let off = north.stops[0].1.off;
+    assert!(north.stops.iter().all(|s| s.1.right) && off > 1.0);
+    let row = |id: i64, entry: usize, name: &str, at: f64| vec![id.to_string(), entry.to_string(), name.to_string(), "0".into(), format!("{off:.3}"), format!("{at:.3}"), format!("{at:.3}"), "10.000".to_string()];
+    assert_eq!(t.stations_legacy, vec![row(10, 0, "South East", 10.0), row(11, 1, "North East", 40.0)]);
+    // on the other side of the road they are to the left
+    let left = route::find(&net, &pos(&[13, 12], &mut files), true, None);
+    assert!(left.ok() && left.placed().iter().all(|p| p.off < 0.0), "{:?}", left.placed());
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// A trip made here is saved with its stops on its track (type 1) and can still be changed
+/// when read again; one of station links (type 2) stays so, and so does a trip whose stops
+/// another program placed.
+#[test]
+fn new_trips_are_type_1_and_others_stay_as_they_are() {
+    let out = scratch("types");
+    let dir = out.join("TTData");
+    let read = |n: &str| omsi_timetable::Trip::load(&dir.join(format!("{n}.ttp"))).unwrap();
+    let typ2 = "[trip]\n\nOld\n7\n\n[station_typ2]\n1\n\n[station_typ2]\n2\n\n[profile]\nstandard\n5.000\n";
+    let typ1 = "Created with Omsi\n\n[trip]\nstock\nOld\n7\n\n[station]\n1\n0\nA\n0\n-1.500\n5.000\n5.000\n0.000\n\n[profile]\nstandard\n5.000\n";
+    std::fs::write(dir.join("old.ttp"), typ2).unwrap();
+    std::fs::write(dir.join("stock.ttp"), typ1).unwrap();
+    let order = [(0, 0), (1, 0), (2, 0)];
+    let mut tt = Timetable::load(&out, &order);
+    for (id, name, tile) in [(1, "A", 0), (2, "B", 2), (3, "C", 2)] {
+        tt.stops.push(BusStopEntry { name: name.into(), group: tile, object_id: id, params: [60.0, 0.0, 0.0] });
+    }
+    tt.touch_stops();
+    tt.trip_mut("old").unwrap().terminus = "New".into();
+    tt.trip_mut("stock").unwrap().terminus = "New".into();
+    tt.touch_trip("old");
+    tt.touch_trip("stock");
+    let new = tt.add_trip("7", "new", vec![1, 2]);
+    // no way found yet: its stops are kept all the same
+    save_to(&mut tt, &out, &order).unwrap();
+    assert_eq!((read("new").stations, read("new").stations_legacy.len()), (vec![1, 2], 0));
+    // (read again it is still one made here: its way found, it is of type 1)
+    let mut tt = Timetable::load(&out, &order);
+    let entry = |id: f64, tile: f64, len: f64| TrackEntry { values: vec![id, 0.0, tile, 0.0, len, 0.0] };
+    let track = vec![entry(20.0, 0.0, 30.0), entry(21.0, 2.0, 40.0), entry(22.0, 2.0, 50.0)];
+    let at = |entry: usize, along: f64| placed::Placed { entry, off: -1.5, along };
+    // (the last stop at the start of the path after the first's: never before the first)
+    tt.set_route(&new, track.clone(), Vec::new(), vec![at(0, 25.0), at(1, 4.0)]);
+    save_to(&mut tt, &out, &order).unwrap();
+    let row = |t: &omsi_timetable::Trip, i: usize| t.stations_legacy[i].join("|");
+    let t = read("new");
+    assert_eq!((t.display_name.as_str(), t.stations.len(), t.stations_legacy.len()), ("new", 0, 2));
+    assert_eq!((row(&t, 0), row(&t, 1)), ("1|0|A|0|-1.500|25.000|25.000|60.000".into(), "2|1|B|2|-1.500|34.000|4.000|60.000".into()));
+    // the others: only what was changed
+    assert_eq!((read("old").stations, read("old").terminus, read("old").display_name), (vec![1, 2], "New".into(), String::new()));
+    let s = read("stock");
+    assert_eq!((s.display_name.as_str(), s.terminus.as_str(), row(&s, 0)), ("stock", "New", "1|0|A|0|-1.500|5.000|5.000|0.000".into()));
+    let mut tt = Timetable::load(&out, &order);
+    assert!(tt.trip("stock").unwrap().stations.is_empty(), "placed by another program: left alone");
+    assert_eq!(tt.trip("new").unwrap().stations, vec![1, 2], "its stops can be changed");
+    // renamed, a tile taken away and a stop renamed: the rows follow, the track's name too
+    tt.rename_trip("new", "newer").unwrap();
+    tt.stops.iter_mut().find(|s| s.object_id == 2).unwrap().name = "Bee".into();
+    tt.touch_stops();
+    save_to(&mut tt, &out, &[(0, 0), (2, 0)]).unwrap();
+    assert!(!dir.join("new.ttp").exists());
+    let t = read("newer");
+    assert_eq!((t.display_name.as_str(), row(&t, 1)), ("newer", "2|1|Bee|1|-1.500|34.000|4.000|60.000".into()));
+    // its stops changed and no way found: never the old places under the new stops
+    tt.trip_mut("newer").unwrap().stations = vec![1, 3];
+    tt.touch_route("newer");
+    save_to(&mut tt, &out, &[(0, 0), (2, 0)]).unwrap();
+    assert_eq!((read("newer").stations, read("newer").stations_legacy.len()), (vec![1, 3], 0));
+    // found: two paths on, the one before the stop's left out of the distance
+    tt.set_route("newer", track, Vec::new(), vec![at(0, 25.0), at(2, 9.0)]);
+    let copy = { tt.add_line("7"); tt.duplicate_line("7").unwrap() };
+    save_to(&mut tt, &out, &[(0, 0), (2, 0)]).unwrap();
+    assert_eq!(row(&read("newer"), 1), "3|2|C|1|-1.500|39.000|9.000|60.000");
+    let c = read(&format!("{copy}_newer"));
+    assert_eq!((c.display_name, c.stations_legacy), (format!("{copy}_newer"), read("newer").stations_legacy));
+    assert_eq!(read(&format!("{copy}_old")).stations, vec![1, 2], "a copy is of the kind it was copied from");
+    let _ = std::fs::remove_dir_all(&out);
 }
 
 /// Berlin-Spandau's bus trips routed again: most find their way, about as long as OMSI's
@@ -437,7 +534,7 @@ fn a_line_copied_drives_copies_of_its_trips() {
     let l = tt.add_line("76");
     let a = tt.add_trip(&l, "76_A-B", vec![1, 2]);
     let b = tt.add_trip(&l, "76_B-A", vec![2, 1]);
-    tt.set_route(&a, vec![Default::default()], Vec::new());
+    tt.set_route(&a, vec![Default::default()], Vec::new(), Vec::new());
     let line = tt.lines.iter_mut().find(|x| x.name == l).unwrap();
     line.tours.push(omsi_timetable::Tour { number: "1".into(), trips: vec![omsi_timetable::TourTrip { trip: a.clone(), ..Default::default() }, omsi_timetable::TourTrip { trip: b.clone(), ..Default::default() }], ..Default::default() });
     let copy = tt.duplicate_line(&l).unwrap();
@@ -525,7 +622,7 @@ fn a_tram_trip_runs_on_its_track() {
     let line = tt.add_line("5");
     let trip = tt.add_trip(&line, "5_1", vec![10, 11]);
     assert_eq!(route::ways_of(&tt, &trip, &net, &[tile]), None);
-    tt.set_route(&trip, r.track(&net, &[tile]), r.links(&net, &[tile], &[10, 11]));
+    tt.set_route(&trip, r.track(&net, &[tile]), r.links(&net, &[tile], &[10, 11]), r.placed());
     assert_eq!(route::ways_of(&tt, &trip, &net, &[tile]), Some(route::Ways::Rail));
 }
 
@@ -704,7 +801,7 @@ fn a_track_picked_by_hand_reads_back() {
     let line = tt.add_line("4");
     let trip = tt.add_trip(&line, "4_A", vec![1, 2]);
     let entries = vec![TrackEntry { values: vec![10.0, 0.0, 0.0, 3.0, 50.0, 0.0] }, TrackEntry { values: vec![11.0, 1.0, 0.0, 7.0, 12.5, 0.0] }];
-    tt.set_by_hand(&trip, Some((entries.clone(), Vec::new())));
+    tt.set_by_hand(&trip, Some((entries.clone(), Vec::new(), Vec::new())));
     assert!(tt.by_hand(&trip));
     save_to(&mut tt, &out, &[]).unwrap();
     let text = std::fs::read_to_string(out.join("TTData").join("4_A.ttr")).unwrap();

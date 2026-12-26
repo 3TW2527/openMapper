@@ -114,7 +114,7 @@ pub fn build(ed: &mut Editor, assets: &mut Assets, lib: &Library, roots: &Roots,
         }
         let m = ((r.length() / 1000.0 / 22.0 * 60.0) + 1.0).ceil().max(2.0) as f32;
         let tt = &mut doc.timetable;
-        tt.set_route(t, r.track(&net, &doc.order), r.links(&net, &doc.order, &ids));
+        tt.set_route(t, r.track(&net, &doc.order), r.links(&net, &doc.order, &ids), r.placed());
         if let Some(p) = tt.trip_mut(t).and_then(|x| x.profiles.first_mut()) {
             p.factor = m;
         }

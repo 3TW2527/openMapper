@@ -6,6 +6,12 @@ version from this file.
 
 ## Unreleased
 
+### Changed
+- **New trips are OMSI's type 1**: a trip made here is saved with `[station]` rows that place
+  its stops on its own track (`.ttr`), which the trip names, instead of `[station_typ2]` stops
+  that go by the station links. Its stops can still be changed when the map is opened again.
+  Trips already on the map stay the type they are, and so do copies of them.
+
 ## 0.3.15 - 2026-12-19
 
 ### Added

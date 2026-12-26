@@ -8,6 +8,7 @@ use glam::DVec3;
 use omsi_timetable::{StnLink, StnLinkEntry, TrackEntry};
 
 use super::network::{Lane, Network};
+use super::placed::Placed;
 use crate::doc::TileKey;
 
 /// How far from a lane a stop may stand to be served from it (m).
@@ -41,6 +42,8 @@ pub struct StopOn {
     pub lane: usize,
     pub along: f64,
     pub off: f64,
+    /// It stands on the right of the way traffic drives.
+    pub right: bool,
 }
 
 /// The way of a trip.
@@ -124,6 +127,11 @@ impl Route {
     /// The track entries: id, path index, tile index, OMSI's internal path number, length, 0.
     pub fn track(&self, net: &Network, order: &[TileKey]) -> Vec<TrackEntry> {
         self.lanes.iter().map(|&l| entry_values(&net.lanes[l], order, false)).map(|values| TrackEntry { values }).collect()
+    }
+
+    /// Where the stops lie on [`Self::track`].
+    pub fn placed(&self) -> Vec<Placed> {
+        self.stops.iter().map(|&(entry, s)| Placed { entry, off: if s.right { s.off } else { -s.off }, along: s.along }).collect()
     }
 
     /// A station link per leg (from stop object to stop object).
@@ -230,7 +238,7 @@ pub fn candidates(net: &Network, p: DVec3, left_hand: bool, ways: Ways) -> Vec<(
             continue;
         }
         let score = off + if right != left_hand { 0.0 } else { WRONG_SIDE } + if l.against { AGAINST } else { 0.0 };
-        c.push((StopOn { lane: i, along, off }, score));
+        c.push((StopOn { lane: i, along, off, right }, score));
     }
     c.sort_by(|a, b| a.1.total_cmp(&b.1));
     c.truncate(CANDIDATES);
@@ -383,9 +391,9 @@ pub fn add_trip(doc: &mut crate::doc::Document, files: &mut super::network::File
     if !r.ok() {
         return (trip, Err(r.problems));
     }
-    let (track, links) = (r.track(net, &doc.order), r.links(net, &doc.order, stops));
+    let (track, links, placed) = (r.track(net, &doc.order), r.links(net, &doc.order, stops), r.placed());
     let tt = &mut doc.timetable;
-    tt.set_route(&trip, track, links);
+    tt.set_route(&trip, track, links, placed);
     tt.reroute.remove(&trip.to_lowercase());
     (trip, Ok(r.length()))
 }
@@ -456,7 +464,7 @@ fn find_on(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Wa
             }
         }
         for (_, lanes) in vias.iter().filter(|v| v.0 == i && i + 1 < positions.len()) {
-            let cands: Vec<(StopOn, f64)> = lanes.iter().filter(|&&l| net.lanes[l].rail == ways.rail()).map(|&lane| (StopOn { lane, along: 0.0, off: 0.0 }, 0.0)).collect();
+            let cands: Vec<(StopOn, f64)> = lanes.iter().filter(|&&l| net.lanes[l].rail == ways.rail()).map(|&lane| (StopOn { lane, along: 0.0, off: 0.0, right: false }, 0.0)).collect();
             if let Some(c) = cands.first() {
                 let lane = &net.lanes[c.0.lane];
                 points.push(Point { stop: i, via: true, at: lane.point_at(lane.length() / 2.0), cands });

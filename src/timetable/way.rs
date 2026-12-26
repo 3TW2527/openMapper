@@ -108,7 +108,7 @@ pub fn along(net: &Network, lanes: &[usize], positions: &[Option<DVec3>], left_h
             }
             let score = off + if right != left_hand { 0.0 } else { 25.0 };
             if pick.as_ref().map(|x| score < x.2).unwrap_or(true) {
-                pick = Some((k, StopOn { lane: lanes[k], along: a, off }, score));
+                pick = Some((k, StopOn { lane: lanes[k], along: a, off, right }, score));
             }
         }
         match pick {

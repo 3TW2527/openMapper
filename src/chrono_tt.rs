@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use omsi_timetable::TimetableData;
 
 use crate::doc::Document;
-use crate::timetable::{busstops_text, encode, line_text, stnlinks_text, track_name, track_text, trip_text, Timetable};
+use crate::timetable::placed::trip_file;
+use crate::timetable::{busstops_text, encode, line_text, stnlinks_text, track_name, track_text, Timetable};
 
 pub struct TtSession {
     /// The scenario's folder (in the map's own copy).
@@ -39,8 +40,7 @@ pub fn merged(map: &Timetable, dir: &Path) -> Timetable {
         t.links.push(l);
     }
     for tr in s.trips {
-        t.trips.retain(|x| !x.name.eq_ignore_ascii_case(&tr.name));
-        t.trips.push(tr);
+        t.put_read_trip(tr);
     }
     for tr in s.tracks {
         t.tracks.retain(|x| !track_name(x).eq_ignore_ascii_case(&track_name(&tr)));
@@ -78,7 +78,7 @@ pub fn diff(map: &Timetable, t: &Timetable) -> (Vec<(String, String)>, Vec<Strin
         put(format!("{}.ttl", l.name), line_text(l), map.lines.iter().find(|x| x.name.eq_ignore_ascii_case(&l.name)).map(line_text));
     }
     for tr in &t.trips {
-        put(format!("{}.ttp", tr.name), trip_text(tr), map.trips.iter().find(|x| x.name.eq_ignore_ascii_case(&tr.name)).map(trip_text));
+        put(format!("{}.ttp", tr.name), trip_file(t, tr), map.trips.iter().find(|x| x.name.eq_ignore_ascii_case(&tr.name)).map(|x| trip_file(map, x)));
     }
     for tr in &t.tracks {
         put(format!("{}.ttr", track_name(tr)), track_text(tr), map.tracks.iter().find(|x| track_name(x).eq_ignore_ascii_case(&track_name(tr))).map(track_text));

@@ -22,7 +22,7 @@ pub(super) fn keep_by_hand(net: &Network, files: &mut Files, doc: &mut Document,
     let pos: Vec<Option<DVec3>> = stations.iter().map(|id| timetable::stop_world(doc, files, *id)).collect();
     let r = way::along(net, lanes, &pos, doc.global.left_hand_traffic);
     let links = if r.stops.len() == stations.len() && stations.len() >= 2 { r.links(net, &doc.order, &stations) } else { Vec::new() };
-    doc.timetable.set_by_hand(name, Some((r.track(net, &doc.order), links)));
+    doc.timetable.set_by_hand(name, Some((r.track(net, &doc.order), links, r.placed())));
     r
 }
 

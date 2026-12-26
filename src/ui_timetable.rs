@@ -312,7 +312,7 @@ impl TimetableUi {
             if r.ok() {
                 let track = r.track(net, &doc.order);
                 let links = r.links(net, &doc.order, &trip.stations);
-                doc.timetable.set_route(&trip.name, track, links);
+                doc.timetable.set_route(&trip.name, track, links, r.placed());
                 self.problems.remove(&name);
             } else {
                 self.problems.insert(name.clone(), r.problems.clone());

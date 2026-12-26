@@ -6,6 +6,7 @@
 
 pub mod caruse;
 pub mod network;
+pub mod placed;
 pub mod profile;
 pub mod route;
 pub mod via;
@@ -56,6 +57,9 @@ pub struct Timetable {
     /// when their stops change, not found again. Their `.ttr` says so in a line the game
     /// passes over ([`BY_HAND`]).
     hand: BTreeSet<String>,
+    /// Where the stops of the trips made here lie on their tracks (by lower-case name; none
+    /// while no way is found): such a trip is written with `[station]` rows (see [`placed`]).
+    placed: BTreeMap<String, Vec<placed::Placed>>,
     /// The trips' waypoints (by lower-case name), not saved: the way found by them is.
     via: BTreeMap<String, Vec<via::Via>>,
 }
@@ -84,7 +88,11 @@ impl Timetable {
         calendar.holidays.sort_by_key(|h| h.date);
         calendar.ranges.sort_by_key(|r| r.start);
         let hand = d.tracks.iter().filter(|t| marked_by_hand(&t.path)).map(|t| key(&track_name(t))).collect();
-        Timetable { stops: d.bus_stops, links: d.stn_links, trips: d.trips, tracks: d.tracks, lines: d.lines, order: order.to_vec(), calendar, car_use: caruse::load_dir(dir), hand, ..Default::default() }
+        let mut tt = Timetable { stops: d.bus_stops, links: d.stn_links, tracks: d.tracks, lines: d.lines, order: order.to_vec(), calendar, car_use: caruse::load_dir(dir), hand, ..Default::default() };
+        for t in d.trips {
+            tt.put_read_trip(t);
+        }
+        tt
     }
 
     /// The trip's paths were picked by hand.
@@ -92,13 +100,13 @@ impl Timetable {
         self.hand.contains(&key(trip))
     }
 
-    /// The trip's way as picked by hand (`track`, and the station links between its stops
-    /// along it), or (None) found along the roads again from now on.
-    pub fn set_by_hand(&mut self, trip: &str, way: Option<(Vec<TrackEntry>, Vec<StnLink>)>) {
+    /// The trip's way as picked by hand (`track`, the station links between its stops along
+    /// it, and where they lie on it), or (None) found along the roads again from now on.
+    pub fn set_by_hand(&mut self, trip: &str, way: Option<(Vec<TrackEntry>, Vec<StnLink>, Vec<placed::Placed>)>) {
         match way {
-            Some((track, links)) => {
+            Some((track, links, placed)) => {
                 self.hand.insert(key(trip));
-                self.set_route(trip, track, links);
+                self.set_route(trip, track, links, placed);
             }
             None => {
                 self.hand.remove(&key(trip));
@@ -138,12 +146,17 @@ impl Timetable {
 
     pub fn touch_stops(&mut self) {
         self.stops_changed = true;
+        self.touch_placed();
         self.mark();
     }
 
     /// A trip's stops changed: its route is found again.
     pub fn touch_route(&mut self, name: &str) {
         self.touch_trip(name);
+        // (where its stops lay is no longer sure)
+        if let Some(p) = self.placed.get_mut(&key(name)) {
+            p.clear();
+        }
         self.reroute.insert(key(name));
     }
 
@@ -230,6 +243,9 @@ impl Timetable {
             let line = if old.line.trim() == name { new.clone() } else { old.line.clone() };
             self.trips.push(Trip { name: copy.clone(), line, path: Default::default(), ..old });
             self.touch_trip(&copy);
+            if let Some(p) = self.placed.get(&key(&t)).cloned() {
+                self.placed.insert(key(&copy), p);
+            }
             if let Some(track) = self.track(&t).map(|x| x.entries.clone()) {
                 self.tracks.push(Track { path: format!("{copy}.ttr").into(), entries: track });
                 self.changed.insert(key(&format!("{copy}.ttr")));
@@ -274,7 +290,8 @@ impl Timetable {
         self.mark();
     }
 
-    /// A new trip of a line, its stops `stops`.
+    /// A new trip of a line, its stops `stops`: once its way is found, written with them on
+    /// its track (OMSI's type 1).
     pub fn add_trip(&mut self, line: &str, name: &str, stops: Vec<i64>) -> String {
         let name = self.unique(name, |t, n| t.trips.iter().any(|x| x.name.eq_ignore_ascii_case(n)));
         let terminus = stops.last().and_then(|id| self.stop_name(*id)).unwrap_or_default().to_string();
@@ -286,6 +303,7 @@ impl Timetable {
             profiles: vec![omsi_timetable::TripProfile { name: "standard".into(), factor: 10.0, ..Default::default() }],
             ..Default::default()
         });
+        self.placed.insert(key(&name), Vec::new());
         self.touch_route(&name);
         name
     }
@@ -309,6 +327,9 @@ impl Timetable {
         }
         if self.hand.remove(&key(old)) {
             self.hand.insert(key(new));
+        }
+        if let Some(p) = self.placed.remove(&key(old)) {
+            self.placed.insert(key(new), p);
         }
         if let Some(v) = self.via.remove(&key(old)) {
             self.via.insert(key(new), v);
@@ -352,13 +373,20 @@ impl Timetable {
         }
         self.reroute.remove(&key(name));
         self.hand.remove(&key(name));
+        self.placed.remove(&key(name));
         self.via.remove(&key(name));
         self.mark();
     }
 
-    /// The route found for a trip: its track (`<trip>.ttr`) and the station links between
-    /// its stops (`StnLinks.cfg`, which OMSI 2 drives a bus trip by).
-    pub fn set_route(&mut self, trip: &str, track: Vec<TrackEntry>, links: Vec<StnLink>) {
+    /// The route found for a trip: its track (`<trip>.ttr`), the station links between its
+    /// stops (`StnLinks.cfg`, which OMSI 2 drives a trip of `[station_typ2]` stops by) and
+    /// where the stops lie on the track (for a trip made here, which drives the track).
+    pub fn set_route(&mut self, trip: &str, track: Vec<TrackEntry>, links: Vec<StnLink>, placed: Vec<placed::Placed>) {
+        if let Some(p) = self.placed.get_mut(&key(trip)) {
+            *p = placed;
+            self.changed.insert(key(&format!("{trip}.ttp")));
+            self.removed.remove(&key(&format!("{trip}.ttp")));
+        }
         match self.tracks.iter_mut().find(|t| track_name(t).eq_ignore_ascii_case(trip)) {
             Some(t) => t.entries = track,
             None => self.tracks.push(Track { path: format!("{trip}.ttr").into(), entries: track }),
@@ -438,6 +466,7 @@ impl Timetable {
         }
         self.stops_changed = true;
         self.links_changed = true;
+        self.touch_placed();
         self.order = order.to_vec();
     }
 }
@@ -530,7 +559,7 @@ pub fn plan(tt: &mut Timetable, map_dir: &Path, order: &[TileKey]) -> Vec<Op> {
         let (stem, ext) = f.rsplit_once('.').unwrap_or((f.as_str(), ""));
         let text = match ext {
             "ttl" => tt.lines.iter().find(|l| key(&l.name) == stem).map(|l| (l.name.clone(), line_text(l))),
-            "ttp" => tt.trips.iter().find(|t| key(&t.name) == stem).map(|t| (t.name.clone(), trip_text(t))),
+            "ttp" => tt.trips.iter().find(|t| key(&t.name) == stem).map(|t| (t.name.clone(), placed::trip_file(tt, t))),
             "ttr" => tt.tracks.iter().find(|t| key(&track_name(t)) == stem).map(|t| (track_name(t), track_text_of(t, tt.hand.contains(stem)))),
             _ => None,
         };
@@ -610,14 +639,18 @@ pub fn save_to(tt: &mut Timetable, map_dir: &Path, order: &[TileKey]) -> anyhow:
 
 /// The track file says its paths were picked by hand ([`BY_HAND`]).
 fn marked_by_hand(path: &Path) -> bool {
+    header_says(path, "[track_entry]", BY_HAND)
+}
+
+/// The file has the line `what` in its header, before the first `entry`.
+fn header_says(path: &Path, entry: &str, what: &str) -> bool {
     let Ok(b) = std::fs::read(path) else { return false };
     let text = if b.starts_with(&[0xFF, 0xFE]) {
         String::from_utf16_lossy(&b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
     } else {
         String::from_utf8_lossy(&b).into_owned()
     };
-    // (in the header, before the first entry)
-    text.split("[track_entry]").next().unwrap_or_default().contains(BY_HAND)
+    text.split(entry).next().unwrap_or_default().contains(what)
 }
 
 /// A file of the folder by its lower-case name.
@@ -687,7 +720,16 @@ fn stnlink_entry_text(i: usize, e: &StnLinkEntry) -> String {
 }
 
 pub fn trip_text(t: &Trip) -> String {
+    trip_text_of(t, false)
+}
+
+/// The trip's text; its stops placed here ([`placed`]), it says so in its header.
+fn trip_text_of(t: &Trip, placed: bool) -> String {
     let mut o = header("Time Table Trip File");
+    if placed {
+        o.push_str(placed::PLACED);
+        o.push_str("\n\n");
+    }
     o.push_str(&format!("[trip]\n{}\n{}\n{}\n\n", t.display_name, t.terminus, t.line));
     if t.train_reverse {
         o.push_str("[trainreverse]\n\n");
