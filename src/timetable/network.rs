@@ -13,6 +13,7 @@ use omsi_scenery::PathDef;
 
 use crate::doc::{tile_origin, Document, TileKey};
 use crate::place::Pose;
+use super::estimate::Light;
 
 /// How near a lane's end must lie to the next one's start to be linked (m). These three are
 /// openOMSI's own rule (`omsi-sim/src/traffic/extend.rs`), which joins lanes by geometry and
@@ -39,6 +40,16 @@ pub struct FileInfo {
     pub deform: Option<omsi_geometry::MeshData>,
     pub abs_height: bool,
     pub is_bus_stop: bool,
+    /// The traffic light each path obeys, and that the object is a light itself (it runs
+    /// without a signal placed for it).
+    pub lights: Vec<Option<Light>>,
+    pub is_light: bool,
+}
+
+/// The lights of a crossing's paths, by its program.
+fn path_lights(o: &omsi_scenery::SceneryObject) -> Vec<Option<Light>> {
+    let lights: Vec<Option<Light>> = o.traffic_lights.iter().map(|l| Light::of(&l.phases.iter().map(|p| (p.state, p.duration)).collect::<Vec<_>>(), o.traffic_lights_group)).collect();
+    o.path_traffic_light.iter().map(|&i| usize::try_from(i).ok().and_then(|i| lights.get(i).copied().flatten())).collect()
 }
 
 /// The files' paths, read once (from the content folder before the installation).
@@ -72,7 +83,7 @@ impl Files {
             if key.ends_with(".sli") {
                 omsi_scenery::Spline::load(&p).ok().map(|s| FileInfo { paths: s.paths, ..Default::default() })
             } else {
-                omsi_scenery::SceneryObject::load(&p).ok().map(|o| FileInfo { abs_height: o.absolute_height(), is_bus_stop: o.is_bus_stop, deform: crate::object_paths::load_field(&o, &p), paths: o.paths })
+                omsi_scenery::SceneryObject::load(&p).ok().map(|o| FileInfo { abs_height: o.absolute_height(), is_bus_stop: o.is_bus_stop, deform: crate::object_paths::load_field(&o, &p), lights: path_lights(&o), is_light: o.is_traffic_light, paths: o.paths })
             }
         });
         let info = info.map(Arc::new);
@@ -113,6 +124,10 @@ pub struct Lane {
     pub spline: bool,
     /// A track (`[path]` kind 2): trams and trains run on it, buses do not.
     pub rail: bool,
+    /// The speed limit the map gives the path (km/h).
+    pub limit: Option<f64>,
+    /// The traffic light at its start.
+    pub light: Option<Light>,
 }
 
 impl Lane {
@@ -183,13 +198,26 @@ fn lane_of(key: PathKey, mut pts: Vec<DVec3>, file_length: f64, internal: usize,
         }
         along.push(acc);
     }
-    Lane { key, pts, along, file_length, internal, next: Vec::new(), side: Vec::new(), against, spline, rail }
+    Lane { key, pts, along, file_length, internal, next: Vec::new(), side: Vec::new(), against, spline, rail, limit: None, light: None }
+}
+
+/// The speed limit an element's rules give its path `pi` (km/h).
+fn limit_of(rules: &[omsi_map::MapRule], pi: usize) -> Option<f64> {
+    rules.iter().rev().find(|r| r.path_index == pi as i32 && !r.kill && r.value > 0.0 && r.kind.trim().eq_ignore_ascii_case("speedlimit")).map(|r| r.value)
 }
 
 impl Network {
     pub fn build(doc: &Document, files: &mut Files) -> Network {
         let mut net = Network::default();
         let rows = crate::place::row_index(doc);
+        // (a crossing's lights run once a signal placed for it names one of them, as in the game)
+        let mut lit: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        for (k, td) in &doc.tiles {
+            let t = td.display(k.1);
+            let names = |s: &[String]| s.first().and_then(|s| s.trim().parse::<i64>().ok()).is_some_and(|i| i >= 0);
+            lit.extend(t.objects.iter().chain(&t.attach_objects).filter(|o| names(&o.extra)).filter_map(|o| o.var_parent.or(o.parent_id)));
+            lit.extend(t.spline_attachments.iter().filter(|a| names(&a.strings)).filter_map(|a| a.var_parent));
+        }
         for (k, td) in &doc.tiles {
             let org = tile_origin(*k);
             // (the tile as the game drives it: the chrono scenarios active today laid over,
@@ -217,6 +245,7 @@ impl Network {
                             (d, _) => d,
                         };
                         net.add(PathKey { tile: *k, id: s.id, path: pi }, pts, s.length, internal + pi, dir, (true, p.kind == RAIL));
+                        net.rule(PathKey { tile: *k, id: s.id, path: pi }, limit_of(&s.rules, pi), None);
                     }
                 }
                 internal += info.paths.len();
@@ -251,12 +280,21 @@ impl Network {
                     let n = (c.length / 2.0).ceil().clamp(1.0, 200.0) as usize;
                     let pts = (0..=n).map(|i| crate::object_paths::world_point(&c, c.length * i as f64 / n as f64, &pose, info.deform.as_ref())).collect();
                     net.add(PathKey { tile: *k, id: o.id, path: pi }, pts, c.length, internal + pi, p.direction, (false, p.kind == RAIL));
+                    let light = info.lights.get(pi).copied().flatten().filter(|_| info.is_light || lit.contains(&o.id));
+                    net.rule(PathKey { tile: *k, id: o.id, path: pi }, limit_of(&o.rules, pi), light);
                 }
                 internal += info.paths.len();
             }
         }
         net.link();
         net
+    }
+
+    /// The speed limit and the light of a path's lanes.
+    fn rule(&mut self, key: PathKey, limit: Option<f64>, light: Option<Light>) {
+        for &l in self.by_key.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+            (self.lanes[l].limit, self.lanes[l].light) = (limit, light);
+        }
     }
 
     /// `(spline, rail)`: a spline's path; a track.

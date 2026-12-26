@@ -30,7 +30,7 @@ fn write_all(tt: &Timetable, dir: &Path) {
     std::fs::write(d.join("Busstops.cfg"), encode(&busstops_text(&tt.stops))).unwrap();
     std::fs::write(d.join("StnLinks.cfg"), encode(&stnlinks_text(&tt.links, &tt.stops))).unwrap();
     for t in &tt.trips {
-        std::fs::write(d.join(format!("{}.ttp", t.name)), encode(&trip_text(t))).unwrap();
+        std::fs::write(d.join(format!("{}.ttp", t.name)), encode(&placed::trip_file(tt, t))).unwrap();
     }
     for t in &tt.tracks {
         std::fs::write(d.join(format!("{}.ttr", track_name(t))), encode(&track_text(t))).unwrap();
@@ -40,10 +40,10 @@ fn write_all(tt: &Timetable, dir: &Path) {
     }
 }
 
-fn same(a: &Timetable, b: &TimetableData, what: &str) {
-    assert_eq!(a.stops, b.bus_stops, "{what}: stops");
-    assert_eq!(a.links.len(), b.stn_links.len(), "{what}: links");
-    for (x, y) in a.links.iter().zip(&b.stn_links) {
+fn same(a: &TimetableData, b: &TimetableData, what: &str) {
+    assert_eq!(a.bus_stops, b.bus_stops, "{what}: stops");
+    assert_eq!(a.stn_links.len(), b.stn_links.len(), "{what}: links");
+    for (x, y) in a.stn_links.iter().zip(&b.stn_links) {
         assert_eq!((x.from_id, x.to_id, x.params, &x.entries), (y.from_id, y.to_id, y.params, &y.entries), "{what}: link");
         assert!((x.length - y.length).abs() < 1e-6);
     }
@@ -76,7 +76,7 @@ fn stock_timetables_round_trip() {
         write_all(&tt, &out);
         let back = TimetableData::load(&out);
         assert!(back.errors.is_empty(), "{:?}", back.errors);
-        same(&tt, &back, m);
+        same(&TimetableData::load(&src), &back, m);
         eprintln!("{m}: {} lines, {} trips, {} tracks, {} links, {} stops read back the same", tt.lines.len(), tt.trips.len(), tt.tracks.len(), tt.links.len(), tt.stops.len());
         let _ = std::fs::remove_dir_all(&out);
     }
@@ -371,8 +371,8 @@ fn a_new_map_routes_on_the_right() {
 }
 
 /// A trip made here is saved with its stops on its track (type 1) and can still be changed
-/// when read again; one of station links (type 2) stays so, and so does a trip whose stops
-/// another program placed.
+/// when read again, and so can one another program placed; one of station links (type 2) stays
+/// so.
 #[test]
 fn new_trips_are_type_1_and_others_stay_as_they_are() {
     let out = scratch("types");
@@ -413,7 +413,7 @@ fn new_trips_are_type_1_and_others_stay_as_they_are() {
     let s = read("stock");
     assert_eq!((s.display_name.as_str(), s.terminus.as_str(), row(&s, 0)), ("stock", "New", "1|0|A|0|-1.500|5.000|5.000|0.000".into()));
     let mut tt = Timetable::load(&out, &order);
-    assert!(tt.trip("stock").unwrap().stations.is_empty(), "placed by another program: left alone");
+    assert_eq!(tt.trip("stock").unwrap().stations, vec![1], "placed by another program: can be changed too");
     assert_eq!(tt.trip("new").unwrap().stations, vec![1, 2], "its stops can be changed");
     // renamed, a tile taken away and a stop renamed: the rows follow, the track's name too
     tt.rename_trip("new", "newer").unwrap();
@@ -932,4 +932,445 @@ fn a_waypoint_leads_the_way() {
     assert!(!before.same_content(&tt));
     tt.rename_trip(&trip, "4_B").unwrap();
     assert_eq!(tt.vias("4_b").len(), 1);
+}
+
+/// A straight road of 100 m pieces (IDCodes 1 to 6) with a way round pieces 3 and 4 (11 to 13),
+/// driven on the right.
+pub(crate) fn road_net() -> Network {
+    let mut net = Network::default();
+    let mut add = |id: i64, a: (f64, f64), b: (f64, f64)| net.add(PathKey { tile: (0, 0), id, path: 0 }, vec![DVec3::new(a.0, a.1, 0.0), DVec3::new(b.0, b.1, 0.0)], (DVec3::new(b.0, b.1, 0.0) - DVec3::new(a.0, a.1, 0.0)).length(), 0, 0, (true, false));
+    for i in 0..6 {
+        add(i + 1, (i as f64 * 100.0, 0.0), ((i + 1) as f64 * 100.0, 0.0));
+    }
+    add(11, (200.0, 0.0), (250.0, 40.0));
+    add(12, (250.0, 40.0), (350.0, 40.0));
+    add(13, (350.0, 40.0), (400.0, 0.0));
+    net.link();
+    net
+}
+
+/// A timetable as another program wrote it: trip A round by 11 to 13 (its track runs on to the
+/// end of the road), and trip B on A's track.
+pub(crate) fn authored(name: &str) -> (std::path::PathBuf, Timetable) {
+    let out = scratch(name);
+    let dir = out.join("TTData");
+    let row = |id: i64, entry: usize, along: f64| format!("[station]\n{id}\n{entry}\nS{id}\n0\n3.000\n{}\n{along:.3}\n0.000\n\n", entry as f64 * 100.0);
+    let trip = |shown: &str| format!("Created with Omsi\n\n[trip]\n{shown}\nEnd\n7\n\n{}{}{}[profile]\nstandard\n5.000\n", row(1, 0, 50.0), row(2, 1, 50.0), row(3, 5, 50.0));
+    std::fs::write(dir.join("A.ttp"), trip("A")).unwrap();
+    std::fs::write(dir.join("B.ttp"), trip("A")).unwrap();
+    let ids = [1, 2, 11, 12, 13, 5, 6];
+    std::fs::write(dir.join("A.ttr"), ids.iter().map(|i| format!("[track_entry]\n{i}\n0\n0\n0\n100.0\n0\n\n")).collect::<String>()).unwrap();
+    let mut tt = Timetable::load(&out, &[(0, 0)]);
+    for (id, name) in [(1, "One"), (2, "Two"), (3, "Three"), (4, "Four"), (5, "Five")] {
+        tt.stops.push(BusStopEntry { name: name.into(), group: 0, object_id: id, params: [70.0, 0.0, 0.0] });
+    }
+    (out, tt)
+}
+
+/// Where the stops of [`authored`] stand: 4 beside the way round, 5 beside the road it leaves.
+pub(crate) fn stand(id: i64) -> Option<DVec3> {
+    let x = |x: f64, y: f64| Some(DVec3::new(x, y, 0.0));
+    match id {
+        1 => x(50.0, -3.0),
+        2 => x(150.0, -3.0),
+        3 => x(450.0, -3.0),
+        4 => x(300.0, 37.0),
+        5 => x(300.0, -3.0),
+        _ => None,
+    }
+}
+
+fn shown(net: &Network, tt: &Timetable, trip: &str) -> route::Route {
+    let pos: Vec<_> = tt.trip(trip).unwrap().stations.iter().map(|id| stand(*id)).collect();
+    way::of_trip(net, tt, trip, &[(0, 0)], &pos, false)
+}
+
+fn ids_of(net: &Network, r: &route::Route) -> Vec<i64> {
+    r.lanes.iter().map(|&l| net.lanes[l].key.id).collect()
+}
+
+fn keep(net: &Network, tt: &mut Timetable, trip: &str) {
+    let r = shown(net, tt, trip);
+    assert!(r.ok(), "{:?}", r.problems);
+    let ids = tt.trip(trip).unwrap().stations.clone();
+    let was = tt.track(trip).unwrap().entries.clone();
+    tt.set_route(trip, r.track(net, &[(0, 0)]), r.links(net, &[(0, 0)], &ids), r.placed());
+    tt.follow(net, &[(0, 0)], trip, &was, false, stand);
+}
+
+#[test]
+fn a_shared_track_is_changed_for_all_or_copied() {
+    let net = road_net();
+    let straight = |tt: &mut Timetable| tt.set_vias("A", vec![via::Via { after: 1, stop: 2, path: PathKey { tile: (0, 0), id: 3, path: 0 } }]);
+    let entries = |tt: &Timetable, t: &str| tt.placed[&t.to_lowercase()].iter().map(|p| p.entry).collect::<Vec<_>>();
+    // for all: the other trip's stops lie where the track has them now, in its file too
+    let (out, mut tt) = authored("share-all");
+    assert_eq!(tt.sharers("A"), vec!["B".to_string()]);
+    straight(&mut tt);
+    keep(&net, &mut tt, "A");
+    assert_eq!((tt.track_of("B"), ids_of(&net, &shown(&net, &tt, "B"))), ("A", vec![1, 2, 3, 4, 5, 6]));
+    assert_eq!(entries(&tt, "B"), vec![0, 1, 4]);
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    let mut tt = Timetable::load(&out, &[(0, 0)]);
+    assert_eq!((entries(&tt, "B"), entries(&tt, "A"), tt.tracks.len()), (vec![0, 1, 4], vec![0, 1, 4], 1));
+    // the first stop of one taken out: the track runs on for the other
+    tt.trip_mut("A").unwrap().stations = vec![2, 3];
+    tt.touch_route("A");
+    keep(&net, &mut tt, "A");
+    assert_eq!((ids_of(&net, &shown(&net, &tt, "A")), entries(&tt, "B")), (vec![1, 2, 3, 4, 5, 6], vec![0, 1, 4]));
+    let _ = std::fs::remove_dir_all(&out);
+    // a trip whose stop the changed track leaves out keeps the old one
+    let (out, mut tt) = authored("share-left");
+    tt.trip_mut("B").unwrap().stations = vec![1, 2, 4, 3];
+    tt.touch_route("B");
+    keep(&net, &mut tt, "B");
+    straight(&mut tt);
+    keep(&net, &mut tt, "A");
+    assert_eq!((tt.track_of("A"), tt.track_of("B")), ("A", "B"));
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "B")), vec![1, 2, 11, 12, 13, 5, 6]);
+    assert_eq!(tt.trip("B").unwrap().stations, vec![1, 2, 4, 3]);
+    let _ = std::fs::remove_dir_all(&out);
+    // a copy under a new name: only its trip drives it, also when read again
+    let (out, mut tt) = authored("share-copy");
+    let was = std::fs::read(out.join("TTData/A.ttr")).unwrap();
+    assert_eq!((tt.copy_track("A", "a"), tt.copy_track("A", "B"), tt.copy_track("A", "x?"), tt.copy_track("A", " ")), (None, None, None, None));
+    assert_eq!(tt.copy_track("A", "A straight").as_deref(), Some("A straight"));
+    straight(&mut tt);
+    keep(&net, &mut tt, "A");
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    assert_eq!(std::fs::read(out.join("TTData/A.ttr")).unwrap(), was);
+    let mut tt = Timetable::load(&out, &[(0, 0)]);
+    assert_eq!((tt.track_of("A"), tt.track_of("B")), ("A straight", "A"));
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), vec![1, 2, 3, 4, 5, 6]);
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "B")), vec![1, 2, 11, 12, 13, 5, 6]);
+    // picked by hand is the track's: read again it is so for the trip of another name
+    let (track, placed) = (tt.track("A").unwrap().entries.clone(), tt.placed["a"].clone());
+    tt.set_by_hand("A", Some((track, Vec::new(), placed)));
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    let tt = Timetable::load(&out, &[(0, 0)]);
+    assert_eq!((tt.by_hand("A"), tt.by_hand("B")), (true, false));
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn a_trip_of_another_program_keeps_its_way_when_edited() {
+    let (out, mut tt) = authored("kept");
+    let net = road_net();
+    let ttp = |n: &str| omsi_timetable::Trip::load(&out.join("TTData").join(format!("{n}.ttp"))).unwrap();
+    let was = ttp("A");
+    let round = vec![1, 2, 11, 12, 13, 5, 6];
+    assert_eq!(tt.trip("A").unwrap().stations, vec![1, 2, 3]);
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), round, "its own way, not the shortest, and on past the last stop");
+    // its time changed: the stops as they were, to the letter, and no other file
+    tt.trip_mut("A").unwrap().profiles[0].factor = 9.0;
+    tt.touch_trip("A");
+    assert_eq!(tt.changed.iter().cloned().collect::<Vec<_>>(), vec!["a.ttp".to_string()]);
+    let before = std::fs::read(out.join("TTData/A.ttr")).unwrap();
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    let now = ttp("A");
+    assert_eq!((&now.stations_legacy, &now.display_name, now.profiles[0].factor), (&was.stations_legacy, &was.display_name, 9.0));
+    assert_eq!(std::fs::read(out.join("TTData/A.ttr")).unwrap(), before);
+    // a stop put in on the way round: the way stays
+    tt.trip_mut("A").unwrap().stations = vec![1, 2, 4, 3];
+    tt.touch_route("A");
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), round);
+    keep(&net, &mut tt, "A");
+    // (the track is as it was, and the trip that shares it drives it still)
+    assert_eq!(tt.track_of("B"), "A");
+    assert_eq!(tt.track("B").unwrap().entries.len(), 7);
+    assert!(tt.links.is_empty(), "the station links are other trips'");
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    let now = ttp("A");
+    assert_eq!(now.stations_legacy.iter().map(|r| r[0].clone()).collect::<Vec<_>>(), vec!["1", "2", "4", "3"]);
+    assert_eq!((now.stations_legacy[0][7].as_str(), now.stations_legacy[2][7].as_str()), ("0.000", "70.000"), "a stop it had keeps its row's last field");
+    assert_eq!(ttp("B").stations_legacy, was.stations_legacy);
+    // and it can be changed again when read again
+    let tt = Timetable::load(&out, &[(0, 0)]);
+    assert_eq!(tt.trip("A").unwrap().stations, vec![1, 2, 4, 3]);
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), round);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn waypoints_and_stops_off_the_way_lead_a_trip_of_another_program() {
+    let (out, mut tt) = authored("kept-via");
+    let net = road_net();
+    // a stop beside the straight road: only the stretch round it is found anew
+    tt.trip_mut("A").unwrap().stations = vec![1, 2, 5, 3];
+    tt.touch_route("A");
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), vec![1, 2, 3, 4, 5, 6]);
+    // the stop taken out again: the way it had, and its files as they were
+    tt.trip_mut("A").unwrap().stations = vec![1, 2, 3];
+    tt.touch_route("A");
+    keep(&net, &mut tt, "A");
+    assert!(tt.kept["a"].as_read(&[1, 2, 3]));
+    // a waypoint on the straight road, then none
+    tt.set_vias("A", vec![via::Via { after: 1, stop: 2, path: PathKey { tile: (0, 0), id: 3, path: 0 } }]);
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), vec![1, 2, 3, 4, 5, 6]);
+    keep(&net, &mut tt, "A");
+    tt.set_vias("A", Vec::new());
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), vec![1, 2, 11, 12, 13, 5, 6]);
+    keep(&net, &mut tt, "A");
+    // read again after a detour was saved, another stop taken out: the detour stays
+    tt.set_vias("A", vec![via::Via { after: 1, stop: 2, path: PathKey { tile: (0, 0), id: 3, path: 0 } }]);
+    keep(&net, &mut tt, "A");
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    let mut tt = Timetable::load(&out, &[(0, 0)]);
+    tt.trip_mut("A").unwrap().stations = vec![2, 3];
+    tt.touch_route("A");
+    // (from its first path on, trip B driving the same track)
+    assert_eq!(ids_of(&net, &shown(&net, &tt, "A")), vec![1, 2, 3, 4, 5, 6]);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn a_track_that_breaks_is_mended_only_when_asked() {
+    let (out, mut tt) = authored("kept-mend");
+    let net = road_net();
+    let order = [(0, 0)];
+    let on_map = std::collections::HashSet::from([1, 2, 5, 6]);
+    let mut gone = road_net();
+    gone.lanes.retain(|l| l.key.id < 11);
+    gone.by_key.clear();
+    for i in 0..gone.lanes.len() {
+        gone.by_key.entry(gone.lanes[i].key).or_default().push(i);
+    }
+    gone.link();
+    assert!(route::stale_trips(&tt, &gone, &order, &on_map, &[0].into()).is_empty(), "left alone on saving");
+    assert_eq!(ids_of(&gone, &shown(&gone, &tt, "A")), vec![1, 2, 3, 4, 5, 6]);
+    tt.mend_way("A");
+    assert!(!tt.authored("A") && tt.reroute.contains("a"));
+    // renamed and deleted, the trip that shares its track keeps it
+    let (out2, mut two) = authored("kept-share");
+    two.rename_trip("A", "C").unwrap();
+    assert_eq!(ids_of(&net, &shown(&net, &two, "B")).len(), 7);
+    two.delete_trip("C");
+    save_to(&mut two, &out2, &order).unwrap();
+    let two = Timetable::load(&out2, &order);
+    assert_eq!((two.trips.len(), ids_of(&net, &shown(&net, &two, "B")).len()), (1, 7));
+    for d in [out, out2] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn only_the_hole_is_led_over_where_a_path_of_the_track_is_gone() {
+    let (out, mut tt) = authored("kept-hole");
+    let net = road_net();
+    // (the piece in the middle of the way round was laid anew since, under another number)
+    let ttr = out.join("TTData/A.ttr");
+    let text = std::fs::read_to_string(&ttr).unwrap().replace("[track_entry]\n12\n", "[track_entry]\n99\n");
+    std::fs::write(&ttr, text).unwrap();
+    let mut read = Timetable::load(&out, &[(0, 0)]);
+    std::mem::swap(&mut read.stops, &mut tt.stops);
+    let round = vec![1, 2, 11, 12, 13, 5, 6];
+    assert_eq!(ids_of(&net, &shown(&net, &read, "A")), round, "not the shorter road");
+    read.trip_mut("A").unwrap().stations = vec![1, 3];
+    read.touch_route("A");
+    assert_eq!(ids_of(&net, &shown(&net, &read, "A")), round, "nor with a stop less");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn a_trip_takes_the_time_its_way_and_stops_need() {
+    use estimate::{estimate, Driving, Light};
+    let mut net = road_net();
+    let r = route::find(&net, &[stand(1), stand(3)], false, None);
+    let d = Driving { top: 50.0, stop: 20.0, traffic: 0.0 };
+    let free = estimate(&net, &r, &[true, true], &d).unwrap();
+    // 400 m at 50 km/h take 28.8 s; pulling away and braking cost some 16 s more
+    assert!((40.0..50.0).contains(&free.total()), "{free:?}");
+    // a stop between: standing there, and braking and pulling away
+    let three = route::find(&net, &[stand(1), stand(2), stand(3)], false, None);
+    let stop = estimate(&net, &three, &[true, true, true], &d).unwrap();
+    assert!(stop.total() > free.total() + 28.0, "{stop:?}");
+    let past = estimate(&net, &three, &[true, false, true], &d).unwrap();
+    assert!((past.total() - free.total()).abs() < 1.0, "driven past: {past:?}");
+    // a 20 km/h limit on one piece
+    let l = net.by_key[&PathKey { tile: (0, 0), id: 3, path: 0 }].clone();
+    l.iter().for_each(|&l| net.lanes[l].limit = Some(20.0));
+    let slow = estimate(&net, &r, &[true, true], &d).unwrap();
+    assert!(slow.total() > free.total() + 9.0, "{slow:?}");
+    l.iter().for_each(|&l| net.lanes[l].limit = None);
+    // a light red for 30 of 60 s: 7.5 s on average, and half the times braking for it
+    let light = Light::of(&[(0, 30.0), (6, 30.0)], None).unwrap();
+    assert_eq!((light.red, light.wait), (0.5, 7.5));
+    assert_eq!(Light::of(&[(6, 10.0), (0, 5.0)], Some(40.0)).unwrap().red, 0.75, "the last phase lasts the cycle out");
+    l.iter().for_each(|&l| net.lanes[l].light = Some(light));
+    let lit = estimate(&net, &r, &[true, true], &d).unwrap();
+    assert!((lit.total() - free.total() - 7.5 - 7.0).abs() < 3.0, "{lit:?}");
+    // taken over at every stop
+    let mut p = omsi_timetable::TripProfile::default();
+    estimate::fix_times(&mut p, &stop);
+    let t = stop_times(3, &three.legs, &p);
+    assert!((t[1].1 * 60.0 - (stop.legs[0] + 20.0) as f32).abs() < 1.0 && (t[2].0 * 60.0 - stop.total() as f32).abs() < 1.0, "{t:?}");
+}
+
+/// Every trip of a real map (`OPENMAPPER_TT_MAP`: its global.cfg), nothing written to it.
+#[test]
+#[ignore]
+fn a_real_maps_trips_are_kept() {
+    let Some(cfg) = std::env::var_os("OPENMAPPER_TT_MAP").map(std::path::PathBuf::from) else { return };
+    let _one = one_map();
+    let omsi = omsi_root().unwrap();
+    let roots = crate::install::Roots { content: omsi.clone(), omsi: omsi.clone() };
+    let t0 = std::time::Instant::now();
+    let doc = crate::doc::Document::load_in_place(&roots, &cfg).unwrap();
+    let mut files = Files::new(vec![omsi]);
+    let net = Network::build(&doc, &mut files);
+    eprintln!("{} tiles, {} lanes ({} with a limit, {} with a light), {:.1} s", doc.tiles.len(), net.lanes.len(), net.lanes.iter().filter(|l| l.limit.is_some()).count(), net.lanes.iter().filter(|l| l.light.is_some()).count(), t0.elapsed().as_secs_f64());
+    let dir = cfg.parent().unwrap();
+    let raw = TimetableData::load(dir);
+    let mut tt = doc.timetable.clone();
+    let left = doc.global.left_hand_traffic;
+    let at: std::collections::HashMap<i64, DVec3> = net.stops.iter().map(|s| (s.1, s.2)).collect();
+    let typ1: Vec<String> = raw.trips.iter().filter(|t| !t.stations_legacy.is_empty()).map(|t| t.name.clone()).collect();
+    let open = typ1.iter().filter(|n| tt.trip(n).unwrap().stations.len() >= 2).count();
+    eprintln!("{} type 1 trips, {open} can be edited", typ1.len());
+    // the rows against where the lanes have the stops
+    let (mut same_way, mut turned, mut other, mut sides) = (0, 0, 0, [0, 0]);
+    let mut others = Vec::new();
+    let mut breaks: std::collections::BTreeMap<String, (usize, String)> = Default::default();
+    let (mut whole, mut gone, mut broken, mut kept_as_is) = (0, 0, 0, 0);
+    let mut not = Vec::new();
+    let mut times = Vec::new();
+    for n in &typ1 {
+        let t = tt.trip(n).unwrap().clone();
+        let Some(track) = tt.track(n) else { eprintln!("{n}: no track"); continue };
+        let lanes = way::lanes_of_track(&net, &track.entries, &doc.order);
+        let k = &tt.kept[&key(n)];
+        for (id, p) in t.stations.iter().zip(&k.read.placed) {
+            let (Some(q), Some(Some(l))) = (at.get(id), lanes.get(p.entry)) else { continue };
+            let l = &net.lanes[*l];
+            let (along, off, right) = l.project(q.truncate());
+            if (along - p.along).abs() < 1.0 { same_way += 1; sides[(right == (p.off >= 0.0)) as usize] += 1 } else if (l.length() - along - p.along).abs() < 1.0 { turned += 1 } else { other += 1; others.push(format!("{n} {id}: file {:.1}/{:.1} here {along:.1}/{off:.1} of {:.1}", p.along, p.off, l.length())) }
+        }
+        for (i, e) in track.entries.iter().enumerate().filter(|(i, _)| lanes[*i].is_none()) {
+            let (id, path, tile) = (e.values[0] as i64, e.values[1] as usize, doc.order.get(e.values[2] as usize));
+            let there = tile.and_then(|t| doc.tiles.get(t)).map(|t| t.tile.splines.iter().find(|s| s.id == id && !s.deleted).map(|s| s.file.clone()).or_else(|| t.tile.objects.iter().find(|o| o.id == id).map(|o| o.file.clone())));
+            let what = match there { None => "gone: no tile".into(), Some(None) => "gone: no such id on the tile".to_string(), Some(Some(f)) => format!("gone: path kind {:?}", files.get(&f).and_then(|f| f.paths.get(path).map(|p| p.kind))) };
+            let b = breaks.entry(what).or_insert((0, format!("{n} entry {i} id {id}")));
+            b.0 += 1;
+        }
+        for w in lanes.windows(2) {
+            let [Some(a), Some(b)] = w else { continue };
+            let g = way::gap(&net, *a, *b);
+            if g > 0.0 {
+                let (la, lb) = (&net.lanes[*a], &net.lanes[*b]);
+                let d = lb.pts[0] - *la.pts.last().unwrap();
+                let (h, h2) = ((la.pts[la.pts.len() - 1] - la.pts[la.pts.len() - 2]).truncate().normalize_or_zero(), (lb.pts[1] - lb.pts[0]).truncate().normalize_or_zero());
+                let (ahead, side) = (h.dot(d.truncate()), h.perp_dot(d.truncate()).abs());
+                let turn = h.dot(h2).clamp(-1.0, 1.0).acos().to_degrees();
+                let kind = if a == b { "break: same path twice".to_string() } else { format!("break: {} {} {}{}", if ahead.abs() < 3.0 { "end to start" } else if (ahead + la.length()).abs() < 3.0 { "beside" } else { "elsewhere" }, if side < 1.5 { "in line" } else if side < 5.0 { "a lane aside" } else { "far aside" }, if turn < 40.0 { "same heading" } else { "turned" }, if la.against || lb.against { " against" } else { "" }) };
+                let b = breaks.entry(kind).or_insert((0, format!("{n} {}/{} -> {}/{} ahead {ahead:.1} side {side:.1} z {:.1} turn {turn:.0}", la.key.id, la.key.path, lb.key.id, lb.key.path, d.z)));
+                b.0 += 1;
+            }
+        }
+        let all: Option<Vec<usize>> = lanes.iter().copied().collect();
+        match &all {
+            Some(l) if way::gaps(&net, l).is_empty() => whole += 1,
+            Some(_) => broken += 1,
+            None => gone += 1,
+        }
+        let pos: Vec<Option<DVec3>> = t.stations.iter().map(|id| at.get(id).copied()).collect();
+        let r = way::of_trip(&net, &tt, n, &doc.order, &pos, left);
+        if r.ok() && Some(&r.lanes) == all.as_ref() { kept_as_is += 1 } else { not.push(format!("{n}: {} of {} paths, gone {}, {:?}", r.lanes.len(), lanes.len(), lanes.iter().filter(|l| l.is_none()).count(), r.problems)) }
+        if let (true, Some(p)) = (r.ok(), t.profiles.first()) {
+            if let Some(e) = estimate::estimate(&net, &r, &estimate::calls(t.stations.len(), p), &Default::default()) {
+                times.push((e.total() / 60.0 / p.factor as f64, n.clone(), e, p.factor, r.length() / 1000.0));
+            }
+        }
+    }
+    eprintln!("rows: {same_way} along as here (side other/same {sides:?}), {turned} turned, {other} other {:?}", others.iter().step_by((others.len() / 8).max(1)).collect::<Vec<_>>());
+    eprintln!("{breaks:#?}");
+    eprintln!("tracks: {whole} whole, {broken} with a break, {gone} with paths gone; way kept exactly: {kept_as_is}; not: {:#?}", not.iter().step_by((not.len() / 15).max(1)).collect::<Vec<_>>());
+    times.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let q = |f: f64| times[((times.len() - 1) as f64 * f) as usize].0;
+    eprintln!("estimate / timetable over {}: p10 {:.2} p25 {:.2} median {:.2} p75 {:.2} p90 {:.2}", times.len(), q(0.1), q(0.25), q(0.5), q(0.75), q(0.9));
+    for (f, n, e, m, km) in times.iter().step_by((times.len() / 14).max(1)) {
+        eprintln!("{f:.2} {n}: {km:.1} km, set {m}, reckoned {:.1} = drive {:.1} lights {:.1} ({}) stops {:.1} traffic {:.1}", e.total() / 60.0, e.drive / 60.0, e.lights / 60.0, e.light_count, e.stands.iter().sum::<f64>() / 60.0, e.traffic / 60.0);
+    }
+    // every trip's time changed and saved elsewhere: the rest of its file is as it was
+    let out = scratch("real");
+    let rows: std::collections::HashMap<&str, &Trip> = raw.trips.iter().map(|t| (t.name.as_str(), t)).collect();
+    for n in &typ1 {
+        if let Some(p) = tt.trip_mut(n).unwrap().profiles.first_mut() {
+            p.factor += 1.0;
+        }
+        tt.touch_trip(n);
+    }
+    save_to(&mut tt, &out, &doc.order).unwrap();
+    for n in &typ1 {
+        let (a, b) = (rows[n.as_str()], Trip::load(&out.join("TTData").join(format!("{n}.ttp"))).unwrap());
+        assert_eq!((&a.display_name, &a.terminus, &a.line, &a.stations_legacy, a.train_reverse), (&b.display_name, &b.terminus, &b.line, &b.stations_legacy, b.train_reverse), "{n}");
+    }
+    assert!(!std::fs::read_dir(out.join("TTData")).unwrap().flatten().any(|e| e.path().extension().is_some_and(|x| x == "ttr")), "no track written");
+    // a waypoint off the way on a stretch of each: driven, and the stretches beside it stay
+    let (mut led, mut refused, mut rest_kept) = (0, 0, 0);
+    for n in typ1.iter().step_by(4) {
+        let st = tt.trip(n).unwrap().stations.clone();
+        let pos: Vec<Option<DVec3>> = st.iter().map(|id| at.get(id).copied()).collect();
+        let before = way::of_trip(&net, &tt, n, &doc.order, &pos, left);
+        if !before.ok() || st.len() < 5 { continue }
+        let i = st.len() / 2;
+        let (a, b) = (before.stops[i].0, before.stops[i + 1].0);
+        let on: std::collections::HashSet<usize> = before.lanes.iter().copied().collect();
+        // (a path that leaves the way there)
+        let Some(v) = before.lanes[a..b].iter().flat_map(|&l| net.lanes[l].next.iter().copied()).find(|x| !on.contains(x) && !net.lanes[*x].against && !net.lanes[*x].next.is_empty() && net.lanes[*x].length() > 5.0) else { continue };
+        let old = tt.vias(n);
+        tt.set_vias(n, vec![via::Via { after: i, stop: st[i], path: net.lanes[v].key }]);
+        let r = way::of_trip(&net, &tt, n, &doc.order, &pos, left);
+        if r.ok() {
+            led += 1;
+            assert!(r.lanes.iter().any(|l| net.lanes[*l].key == net.lanes[v].key), "{n}: not by the waypoint");
+            assert_eq!(way::gaps(&net, &r.lanes[r.stops[i].0..=r.stops[i + 1].0]), vec![], "{n}");
+            if r.lanes[..=r.stops[i].0] == before.lanes[..=a] && r.lanes[r.stops[i + 1].0..] == before.lanes[b..] { rest_kept += 1 }
+        } else { refused += 1 }
+        tt.set_vias(n, old);
+    }
+    eprintln!("a waypoint: {led} led by it ({rest_kept} with all the rest of the way unchanged), {refused} without a way");
+    // the tracks several trips drive: a waypoint for all of them
+    let fresh = doc.timetable.clone();
+    for n in typ1.iter().filter(|n| !fresh.sharers(n).is_empty()) {
+        let mut two = fresh.clone();
+        let (st, others) = (two.trip(n).unwrap().stations.clone(), two.sharers(n));
+        let pos: Vec<Option<DVec3>> = st.iter().map(|id| at.get(id).copied()).collect();
+        let was_way = way::of_trip(&net, &two, n, &doc.order, &pos, left);
+        // (a path that leaves the way, late enough for the other trips to be on it)
+        let on: std::collections::HashSet<usize> = was_way.lanes.iter().copied().collect();
+        let mut r = was_way.clone();
+        'led: for i in (0..st.len() - 1).rev() {
+            for v in was_way.lanes[was_way.stops[i].0..was_way.stops[i + 1].0].iter().flat_map(|&l| net.lanes[l].next.iter().copied()).filter(|x| !on.contains(x) && !net.lanes[*x].against) {
+                two.set_vias(n, vec![via::Via { after: i, stop: st[i], path: net.lanes[v].key }]);
+                r = way::of_trip(&net, &two, n, &doc.order, &pos, left);
+                if r.ok() { break 'led }
+            }
+        }
+        let was = two.track(n).unwrap().entries.clone();
+        let rows = |tt: &Timetable, t: &str| tt.placed[&t.to_lowercase()].iter().map(|p| p.entry).collect::<Vec<_>>();
+        let before: Vec<_> = others.iter().map(|o| rows(&two, o)).collect();
+        two.set_route(n, r.track(&net, &doc.order), r.links(&net, &doc.order, &st), r.placed());
+        let gone = two.follow(&net, &doc.order, n, &was, left, |id| at.get(&id).copied());
+        eprintln!("SHARED {n} with {others:?}: {} -> {} paths; {:?}; left behind {gone:?}; stops {before:?} -> {:?}", was.len(), two.track(n).unwrap().entries.len(), r.problems, others.iter().map(|o| rows(&two, o)).collect::<Vec<_>>());
+    }
+    // a stop taken out in the middle of each: the same track; and what is written is right
+    let (mut kept, mut edited) = (0, 0);
+    for n in &typ1 {
+        let mut st = tt.trip(n).unwrap().stations.clone();
+        if st.len() < 4 { continue }
+        let pos = |st: &[i64]| st.iter().map(|id| at.get(id).copied()).collect::<Vec<_>>();
+        let before = way::of_trip(&net, &tt, n, &doc.order, &pos(&st), left);
+        if !before.ok() { continue }
+        st.remove(st.len() / 2);
+        tt.trip_mut(n).unwrap().stations = st.clone();
+        tt.touch_route(n);
+        let r = way::of_trip(&net, &tt, n, &doc.order, &pos(&st), left);
+        edited += 1;
+        if r.lanes == before.lanes { kept += 1 } else { eprintln!("changed by a stop less: {n} {:?}", r.problems) }
+        if r.ok() {
+            tt.set_route(n, r.track(&net, &doc.order), r.links(&net, &doc.order, &st), r.placed());
+        }
+    }
+    eprintln!("a stop taken out: {kept} of {edited} keep their track");
+    let _ = std::fs::remove_dir_all(&out);
 }

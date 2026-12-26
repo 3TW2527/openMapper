@@ -24,10 +24,52 @@ const FILL: f64 = 3000.0;
 /// that is not linked to the one before is where the game's bus loses its way.
 pub fn gap(net: &Network, a: usize, b: usize) -> f64 {
     let (la, lb) = (&net.lanes[a], &net.lanes[b]);
-    if la.next.contains(&b) || la.side.contains(&b) {
+    if la.next.contains(&b) || beside(net, a, b) {
         return 0.0;
     }
-    (lb.pts[0] - *la.pts.last().unwrap()).length().max(0.01)
+    let d = lb.pts[0] - *la.pts.last().unwrap();
+    // (a path that starts right where the last one ends goes on from it, also where the network
+    // leads over a short piece laid along the two instead)
+    if a != b && d.length() <= TOUCH && heading(la, true).dot(heading(lb, false)) > 0.5 {
+        return 0.0;
+    }
+    d.length().max(0.01)
+}
+
+/// How near the end of a path and the start of the next touch (m).
+const TOUCH: f64 = 0.3;
+
+/// How far apart two lanes of a junction may lie for a way to change between them (m).
+const ACROSS: f64 = 12.0;
+
+/// The way a lane runs at its end, or at its start.
+fn heading(l: &super::network::Lane, end: bool) -> glam::DVec2 {
+    let n = l.pts.len();
+    let (p, q) = if end { (l.pts[n - 2], l.pts[n - 1]) } else { (l.pts[0], l.pts[1]) };
+    (q - p).truncate().normalize_or_zero()
+}
+
+/// The way goes over from lane `a` to `b` beside it where both begin (`a` is not driven): one of
+/// the same road, or of the same junction going the same way.
+pub fn beside(net: &Network, a: usize, b: usize) -> bool {
+    let (la, lb) = (&net.lanes[a], &net.lanes[b]);
+    if la.next.contains(&b) {
+        return false;
+    }
+    if la.side.contains(&b) {
+        return true;
+    }
+    if a == b || la.rail || lb.rail || la.against != lb.against || (la.key.tile, la.key.id) != (lb.key.tile, lb.key.id) {
+        return false;
+    }
+    let (h, d) = (heading(la, false), (lb.pts[0] - la.pts[0]).truncate());
+    h.dot(heading(lb, false)) > 0.9 && h.dot(d).abs() < 3.0 && d.length() <= ACROSS
+}
+
+/// The metres driven along `lanes`, from `from` along the first to `to` along the last.
+pub fn metres(net: &Network, lanes: &[usize], from: f64, to: f64) -> f64 {
+    let driven: f64 = lanes.windows(2).filter(|w| !beside(net, w[0], w[1])).map(|w| net.lanes[w[0]].length()).sum();
+    (driven + to - from).max(0.0)
 }
 
 /// The places along `lanes` where a path does not join the next: (index of the path before
@@ -359,12 +401,15 @@ pub fn lane_at(net: &Network, p: DVec3, reach: f64, ways: Ways, left_hand: bool)
 }
 
 /// The way of trip `name` through its stops at `positions`: its paths picked by hand where
-/// they are, else as found along the roads.
+/// they are, else along the track it was read with, else as found along the roads.
 pub fn of_trip(net: &Network, tt: &super::Timetable, name: &str, order: &[TileKey], positions: &[Option<DVec3>], left_hand: bool) -> Route {
     if tt.by_hand(name) {
         if let Some(lanes) = tt.track(name).and_then(|t| lanes_of_track(net, &t.entries, order).into_iter().collect::<Option<Vec<usize>>>()) {
             return along(net, &lanes, positions, left_hand);
         }
+    }
+    if let Some(r) = super::kept::way(net, tt, name, order, positions, left_hand) {
+        return r;
     }
     super::route::find_via(net, positions, left_hand, super::route::ways_of(tt, name, net, order), &super::via::lanes(net, &tt.vias(name)))
 }

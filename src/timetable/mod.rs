@@ -5,6 +5,8 @@
 //! trip or tour of it is edited.
 
 pub mod caruse;
+pub mod estimate;
+pub mod kept;
 pub mod network;
 pub mod placed;
 pub mod profile;
@@ -53,13 +55,16 @@ pub struct Timetable {
     pub car_use: Vec<caruse::CarUseFile>,
     car_changed: BTreeSet<String>,
     car_removed: BTreeSet<String>,
-    /// Trips whose paths were picked by hand (lower-case names): their way is kept as it is
+    /// Tracks whose paths were picked by hand (lower-case names): the way of their trips is kept as it is
     /// when their stops change, not found again. Their `.ttr` says so in a line the game
     /// passes over ([`BY_HAND`]).
     hand: BTreeSet<String>,
     /// Where the stops of the trips made here lie on their tracks (by lower-case name; none
     /// while no way is found): such a trip is written with `[station]` rows (see [`placed`]).
     placed: BTreeMap<String, Vec<placed::Placed>>,
+    /// The trips read with their stops on a track, as their files had them (by lower-case
+    /// name; see [`kept`]).
+    kept: BTreeMap<String, kept::Kept>,
     /// The trips' waypoints (by lower-case name), not saved: the way found by them is.
     via: BTreeMap<String, Vec<via::Via>>,
 }
@@ -92,12 +97,13 @@ impl Timetable {
         for t in d.trips {
             tt.put_read_trip(t);
         }
+        tt.keep_tracks();
         tt
     }
 
     /// The trip's paths were picked by hand.
     pub fn by_hand(&self, trip: &str) -> bool {
-        self.hand.contains(&key(trip))
+        self.hand.contains(&key(self.track_of(trip)))
     }
 
     /// The trip's way as picked by hand (`track`, the station links between its stops along
@@ -105,11 +111,19 @@ impl Timetable {
     pub fn set_by_hand(&mut self, trip: &str, way: Option<(Vec<TrackEntry>, Vec<StnLink>, Vec<placed::Placed>)>) {
         match way {
             Some((track, links, placed)) => {
-                self.hand.insert(key(trip));
+                let own = self.track_of(trip).to_string();
+                self.hand.insert(key(&own));
                 self.set_route(trip, track, links, placed);
+                self.touch_track(&own);
             }
             None => {
-                self.hand.remove(&key(trip));
+                let own = self.track_of(trip).to_string();
+                if self.hand.remove(&key(&own)) && self.track(trip).is_some() {
+                    self.touch_track(&own);
+                }
+                if let Some(k) = self.kept.get_mut(&key(trip)) {
+                    k.free = true;
+                }
                 self.touch_route(trip);
             }
         }
@@ -124,6 +138,7 @@ impl Timetable {
     }
 
     pub fn track(&self, name: &str) -> Option<&Track> {
+        let name = self.track_of(name);
         self.tracks.iter().find(|t| track_name(t).eq_ignore_ascii_case(name))
     }
 
@@ -144,6 +159,11 @@ impl Timetable {
         self.mark();
     }
 
+    pub(super) fn touch_track(&mut self, name: &str) {
+        self.changed.insert(key(&format!("{name}.ttr")));
+        self.removed.remove(&key(&format!("{name}.ttr")));
+    }
+
     pub fn touch_stops(&mut self) {
         self.stops_changed = true;
         self.touch_placed();
@@ -156,6 +176,9 @@ impl Timetable {
         // (where its stops lay is no longer sure)
         if let Some(p) = self.placed.get_mut(&key(name)) {
             p.clear();
+        }
+        if let Some(k) = self.kept.get_mut(&key(name)) {
+            k.moved = true;
         }
         self.reroute.insert(key(name));
     }
@@ -188,7 +211,7 @@ impl Timetable {
     /// found for them or what is still to be saved).
     pub fn same_content(&self, o: &Timetable) -> bool {
         let hand_tracks = |t: &Timetable| -> Vec<Track> { t.tracks.iter().filter(|x| t.hand.contains(&key(&track_name(x)))).cloned().collect() };
-        self.lines == o.lines && self.trips == o.trips && self.stops == o.stops && self.calendar == o.calendar && self.car_use == o.car_use && self.hand == o.hand && self.via == o.via && hand_tracks(self) == hand_tracks(o)
+        self.lines == o.lines && self.trips == o.trips && self.stops == o.stops && self.calendar == o.calendar && self.car_use == o.car_use && self.hand == o.hand && self.via == o.via && self.kept.iter().map(|(n, k)| (n, k.strict, k.free, &k.track)).eq(o.kept.iter().map(|(n, k)| (n, k.strict, k.free, &k.track))) && hand_tracks(self) == hand_tracks(o)
     }
 
     /// A new line (its name made unique).
@@ -239,12 +262,15 @@ impl Timetable {
                 Some(rest) => format!("{new}_{rest}"),
                 None => format!("{new}_{t}"),
             };
-            let copy = self.unique(&base, |tt, n| tt.trips.iter().any(|x| x.name.eq_ignore_ascii_case(n)));
+            let copy = self.unique(&base, |tt, n| tt.trips.iter().any(|x| x.name.eq_ignore_ascii_case(n)) || tt.tracks.iter().any(|x| track_name(x).eq_ignore_ascii_case(n)));
             let line = if old.line.trim() == name { new.clone() } else { old.line.clone() };
             self.trips.push(Trip { name: copy.clone(), line, path: Default::default(), ..old });
             self.touch_trip(&copy);
             if let Some(p) = self.placed.get(&key(&t)).cloned() {
                 self.placed.insert(key(&copy), p);
+            }
+            if let Some(k) = self.kept.get(&key(&t)).cloned() {
+                self.kept.insert(key(&copy), kept::Kept { track: None, ..k });
             }
             if let Some(track) = self.track(&t).map(|x| x.entries.clone()) {
                 self.tracks.push(Track { path: format!("{copy}.ttr").into(), entries: track });
@@ -293,7 +319,8 @@ impl Timetable {
     /// A new trip of a line, its stops `stops`: once its way is found, written with them on
     /// its track (OMSI's type 1).
     pub fn add_trip(&mut self, line: &str, name: &str, stops: Vec<i64>) -> String {
-        let name = self.unique(name, |t, n| t.trips.iter().any(|x| x.name.eq_ignore_ascii_case(n)));
+        // (nor one of a track other trips drive: it would be this one's too)
+        let name = self.unique(name, |t, n| t.trips.iter().any(|x| x.name.eq_ignore_ascii_case(n)) || t.kept.values().any(|k| k.track.as_ref().is_some_and(|x| x.eq_ignore_ascii_case(n))));
         let terminus = stops.last().and_then(|id| self.stop_name(*id)).unwrap_or_default().to_string();
         self.trips.push(Trip {
             name: name.clone(),
@@ -316,20 +343,35 @@ impl Timetable {
         if !old.eq_ignore_ascii_case(new) && self.trip(new).is_some() {
             return None;
         }
+        self.trip(old)?;
+        let (own, same) = (self.track_of(old).eq_ignore_ascii_case(old), old.eq_ignore_ascii_case(new));
+        // (a track other trips drive too keeps its name)
+        let shared = own && !same && !self.sharers(old).is_empty();
+        let own = own && !shared;
+        if own && !same && self.tracks.iter().any(|t| track_name(t).eq_ignore_ascii_case(new)) && self.track(old).is_some() {
+            return None;
+        }
+        if shared {
+            self.kept.entry(key(old)).or_insert_with(|| kept::Kept { marked: true, ..Default::default() }).track = Some(old.to_string());
+        }
         self.trip_mut(old)?.name = new.to_string();
-        for ext in ["ttp", "ttr"] {
+        // (a track of another name it drives stays that)
+        for ext in if own { &["ttp", "ttr"][..] } else { &["ttp"] } {
             self.removed.insert(key(&format!("{old}.{ext}")));
             self.changed.remove(&key(&format!("{old}.{ext}")));
         }
-        if let Some(t) = self.tracks.iter_mut().find(|t| track_name(t).eq_ignore_ascii_case(old)) {
+        if let Some(t) = self.tracks.iter_mut().find(|t| own && track_name(t).eq_ignore_ascii_case(old)) {
             t.path = format!("{new}.ttr").into();
             self.changed.insert(key(&format!("{new}.ttr")));
         }
-        if self.hand.remove(&key(old)) {
+        if own && self.hand.remove(&key(old)) {
             self.hand.insert(key(new));
         }
         if let Some(p) = self.placed.remove(&key(old)) {
             self.placed.insert(key(new), p);
+        }
+        if let Some(k) = self.kept.remove(&key(old)) {
+            self.kept.insert(key(new), k);
         }
         if let Some(v) = self.via.remove(&key(old)) {
             self.via.insert(key(new), v);
@@ -352,9 +394,14 @@ impl Timetable {
 
     /// Take a trip away, its track and the departures of it.
     pub fn delete_trip(&mut self, name: &str) {
+        // (a track other trips drive too stays)
+        let own = self.track_of(name).eq_ignore_ascii_case(name) && self.sharers(name).is_empty();
+        if own {
+            self.hand.remove(&key(name));
+            self.tracks.retain(|t| !track_name(t).eq_ignore_ascii_case(name));
+        }
         self.trips.retain(|t| !t.name.eq_ignore_ascii_case(name));
-        self.tracks.retain(|t| !track_name(t).eq_ignore_ascii_case(name));
-        for ext in ["ttp", "ttr"] {
+        for ext in if own { &["ttp", "ttr"][..] } else { &["ttp"] } {
             self.removed.insert(key(&format!("{name}.{ext}")));
             self.changed.remove(&key(&format!("{name}.{ext}")));
         }
@@ -372,8 +419,8 @@ impl Timetable {
             self.touch_line(&l);
         }
         self.reroute.remove(&key(name));
-        self.hand.remove(&key(name));
         self.placed.remove(&key(name));
+        self.kept.remove(&key(name));
         self.via.remove(&key(name));
         self.mark();
     }
@@ -382,22 +429,63 @@ impl Timetable {
     /// stops (`StnLinks.cfg`, which OMSI 2 drives a trip of `[station_typ2]` stops by) and
     /// where the stops lie on the track (for a trip made here, which drives the track).
     pub fn set_route(&mut self, trip: &str, track: Vec<TrackEntry>, links: Vec<StnLink>, placed: Vec<placed::Placed>) {
+        let k = key(trip);
+        // (one read from its file keeps the links as they are: it drives its track, and they
+        // may be other trips' way)
+        let authored = self.authored(trip);
+        if let Some(b) = self.kept.get(&k).filter(|b| !b.marked && !self.by_hand(trip)) {
+            // the way it had: its files as they were
+            let path = |e: &TrackEntry| e.values.iter().take(3).map(|v| *v as i64).collect::<Vec<_>>();
+            if self.trip(trip).is_some_and(|t| t.stations == b.read.ids) && track.iter().map(path).eq(b.read.entries.iter().map(path)) {
+                let read = b.read.clone();
+                if let Some(b) = self.kept.get_mut(&k) {
+                    b.moved = false;
+                }
+                self.placed.insert(k.clone(), read.placed.clone());
+                let name = self.track_of(trip).to_string();
+                if let Some(t) = self.tracks.iter_mut().find(|t| track_name(t).eq_ignore_ascii_case(&name)) {
+                    if t.entries != read.entries {
+                        t.entries = read.entries.clone();
+                        self.touch_track(&name);
+                    }
+                    self.touch_trip(trip);
+                    return;
+                }
+            }
+        }
+        // (the track it drives: the others that do are to follow, see [`Timetable::follow`])
+        let own = self.track_of(trip).to_string();
+        if let Some(b) = self.kept.get_mut(&k) {
+            b.moved = true;
+        }
         if let Some(p) = self.placed.get_mut(&key(trip)) {
             *p = placed;
             self.changed.insert(key(&format!("{trip}.ttp")));
             self.removed.remove(&key(&format!("{trip}.ttp")));
         }
-        match self.tracks.iter_mut().find(|t| track_name(t).eq_ignore_ascii_case(trip)) {
+        match self.tracks.iter_mut().find(|t| track_name(t).eq_ignore_ascii_case(&own)) {
+            // (a track read from its file that goes the same way stays as the file has it)
+            Some(t) if authored && same_way(&t.entries, &track) => {
+                self.mark();
+                return;
+            }
             Some(t) => t.entries = track,
-            None => self.tracks.push(Track { path: format!("{trip}.ttr").into(), entries: track }),
+            None => self.tracks.push(Track { path: format!("{own}.ttr").into(), entries: track }),
         }
-        self.changed.insert(key(&format!("{trip}.ttr")));
-        self.removed.remove(&key(&format!("{trip}.ttr")));
-        for l in links {
+        self.changed.insert(key(&format!("{own}.ttr")));
+        self.removed.remove(&key(&format!("{own}.ttr")));
+        // (a trip made here drives its track as well: a link a trip of station links goes by is
+        // left to that one)
+        let typ1 = self.placed.contains_key(&k);
+        for l in links.into_iter().filter(|_| !authored) {
+            let theirs = typ1 && self.trips.iter().any(|t| !self.placed.contains_key(&key(&t.name)) && t.stations.windows(2).any(|w| w == [l.from_id, l.to_id]));
+            if theirs && self.links.iter().any(|x| x.from_id == l.from_id && x.to_id == l.to_id) {
+                continue;
+            }
             self.links.retain(|x| !(x.from_id == l.from_id && x.to_id == l.to_id));
             self.links.push(l);
+            self.links_changed = true;
         }
-        self.links_changed = true;
         self.mark();
     }
 
@@ -405,10 +493,12 @@ impl Timetable {
     /// tiles follow the objects, new stops are added. True when anything changed.
     pub fn sync_stops(&mut self, entries: Vec<BusStopEntry>) -> bool {
         let mut changed = false;
+        let mut followed = Vec::new();
         for e in entries {
             match self.stops.iter_mut().find(|s| s.object_id == e.object_id) {
                 Some(s) => {
                     if s.name.trim() != e.name || s.group != e.group || s.params[0] != e.params[0] {
+                        followed.push((s.clone(), e.clone()));
                         s.name = e.name;
                         s.group = e.group;
                         s.params[0] = e.params[0];
@@ -420,6 +510,9 @@ impl Timetable {
                     changed = true;
                 }
             }
+        }
+        for (old, new) in followed {
+            self.rows_follow(&old, &new);
         }
         if changed {
             self.touch_stops();
@@ -448,6 +541,10 @@ impl Timetable {
         for s in &mut self.stops {
             s.group = map(s.group as f64) as i32;
         }
+        let old = std::mem::take(&mut self.order);
+        self.renumber_kept(|i| renumbered(&old, i, order));
+        self.order = old;
+        let map = |i: f64| renumbered(&self.order, i, order);
         for l in &mut self.links {
             for e in &mut l.entries {
                 e.values[2] = map(e.values[2]);
@@ -495,10 +592,18 @@ pub fn follow_stop_tiles(doc: &mut Document) {
     }
     // (the indices counted in today's list first, then the moved ones set)
     tt.renumber_tiles(&doc.order);
+    let mut followed = Vec::new();
     for s in &mut tt.stops {
         if let Some(g) = at.get(&s.object_id) {
-            s.group = *g;
+            if s.group != *g {
+                let old = s.clone();
+                s.group = *g;
+                followed.push((old, s.clone()));
+            }
         }
+    }
+    for (old, new) in followed {
+        tt.rows_follow(&old, &new);
     }
     tt.touch_stops();
 }
@@ -527,6 +632,11 @@ pub fn stop_world(doc: &Document, files: &mut network::Files, id: i64) -> Option
 /// A name a file can have on every system.
 pub fn valid_file_name(n: &str) -> bool {
     !n.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) && n.trim() == n && !n.ends_with('.')
+}
+
+/// Both tracks take the same paths.
+fn same_way(a: &[TrackEntry], b: &[TrackEntry]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.values.iter().take(3).eq(b.values.iter().take(3)))
 }
 
 pub fn track_name(t: &Track) -> String {

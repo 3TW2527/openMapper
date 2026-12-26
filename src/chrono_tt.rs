@@ -46,6 +46,7 @@ pub fn merged(map: &Timetable, dir: &Path) -> Timetable {
         t.tracks.retain(|x| !track_name(x).eq_ignore_ascii_case(&track_name(&tr)));
         t.tracks.push(tr);
     }
+    t.keep_tracks();
     for l in s.lines {
         t.lines.retain(|x| !x.name.eq_ignore_ascii_case(&l.name));
         t.lines.push(l);

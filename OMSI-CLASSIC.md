@@ -50,6 +50,12 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
 - New trips are saved as type 1 (`[station]`, driving their own track), as OMSI 2's editor makes
   them. Trips that are type 2 (`[station_typ2]`, by the station links) stay so. A new trip is only
   type 2 for as long as no way is found for it.
+- Type 1 trips made elsewhere are edited like those made here. They keep their track; the way is
+  only found anew between stops where it no longer serves. "Mend the way" repairs one that breaks.
+- Trips that share a track: before the first edit of its way you are asked whether to edit it for
+  all of them or to make a copy for this trip, under a new name.
+- The time under Estimated is reckoned along the trip's way: speed limits, bends, stops and traffic
+  lights. Top speed, time at a stop and other traffic are set beside it.
 - To lead a trip's automatic way over a certain road, press the fork icon beside the stop before
   it and click the path; the rest is still found by itself. Several can be clicked, in driving
   order. The track found is what is saved, not the waypoint.

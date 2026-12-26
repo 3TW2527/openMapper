@@ -6154,3 +6154,30 @@ Waypoint: the way on from this stop must take a path you click	途經點：由�
 beside a stop makes a waypoint: the way on from it must take the path you click.	（車站旁）可設定途經點：由該站開出後必須經過你點擊的路徑。
 via path	途經路徑
 Click the path the way must take; several in driving order. Click one again to take it out.	點擊必須經過的路徑；如有多條，按行車次序點擊。再次點擊可移除。
+The stops in this trip's file can't be made out: they are kept as they are.	無法讀懂此班次檔案中的車站：保持原樣。
+Estimated:	估算：
+Driven along this trip's own way: by the speed limits, the bends, the stops it calls at and the traffic lights' programs	沿此班次自己的路線行駛：按限速、彎道、停靠站和交通燈程式計算
+Use for the trip	用於此班次
+Only the trip's time; times fixed at stops stay	只改班次時間；各站固定的時間不變
+Use at every stop	用於每個站
+The trip's time, and the time at each stop as the bus gets there	班次時間，以及巴士到達每個站的時間
+driving	行駛
+lights	交通燈
+traffic	路況
+Top speed	最高速度
+At a stop	每站停留
+What other traffic adds to the driving time	其他車輛使行駛時間增加多少
+Paths of its track that are not on the map:	其軌跡中地圖上沒有的路徑：
+Mend the way	修復路線
+Finds the way anew only between the stops where it breaks; the rest stays	只在中斷處的兩站之間重新尋路；其餘不變
+Its own track:	自身軌跡：
+Other trips drive this track too	其他班次也使用此軌跡
+Track:	軌跡：
+Trips:	班次：
+Change it for all of them, or make a copy for this trip only?	為所有班次修改，還是只為此班次製作副本？
+Make a copy…	製作副本…
+Edit for all	為全部修改
+Name of the new track	新軌跡的名稱
+Make the copy	製作副本
+The changed track no longer passes every stop of these trips; they keep it as it was, as a track of their own:	修改後的軌跡不再經過以下班次的所有車站；它們保留原軌跡，作為自己的軌跡：
+Track shared with:	軌跡共用於：

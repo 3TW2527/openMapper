@@ -12,8 +12,8 @@ fn standard(minutes: f32) -> omsi_timetable::TripProfile {
 
 impl TimetableUi {
     /// The trip's profiles, the one shown with its time from stop to stop (`legs`: the metres
-    /// between the stops; `route_len`: the way's length, to guess the time from).
-    pub(super) fn times_section(&mut self, ui: &mut egui::Ui, tt: &mut Timetable, name: &str, stations: &[i64], legs: &[f64], route_len: Option<f64>) {
+    /// between the stops; `route`: the way, to reckon the time from).
+    pub(super) fn times_section(&mut self, ui: &mut egui::Ui, tt: &mut Timetable, name: &str, stations: &[i64], legs: &[f64], route: Option<&Route>) {
         let Some(t) = tt.trip(name).cloned() else { return };
         let n = stations.len();
         let count = t.profiles.len().max(1);
@@ -53,13 +53,8 @@ impl TimetableUi {
             if ui.add(egui::DragValue::new(&mut m).range(0.5..=600.0).speed(0.25).max_decimals(2).suffix(tr(" min", " мин"))).changed() {
                 profile::set_total(&mut p, n, m);
             }
-            if let Some(len) = route_len {
-                let guess = ((len / 1000.0 / BUS_SPEED * 60.0) + 0.4 * n as f64).ceil().max(1.0) as f32;
-                if ui.button(format!("{} {guess:.0}", tr("Guess:", "Оценка:"))).on_hover_text(tr("From the route's length at the pace of a town bus", "По длине пути и темпу городского автобуса")).clicked() {
-                    profile::set_total(&mut p, n, guess);
-                }
-            }
         });
+        self.estimate_rows(ui, &mut p, n, route);
         // from stop to stop
         if n >= 2 {
             let times = timetable::stop_times(n, legs, &p);
@@ -136,6 +131,39 @@ impl TimetableUi {
                 *slot = p;
             }
             tt.touch_trip(name);
+        }
+    }
+
+    /// The time a bus needs for the way, what it is made of, and buttons to take it over.
+    fn estimate_rows(&mut self, ui: &mut egui::Ui, p: &mut omsi_timetable::TripProfile, n: usize, route: Option<&Route>) {
+        use crate::timetable::estimate;
+        let Some(e) = self.net.as_ref().zip(route).and_then(|(net, r)| estimate::estimate(net, r, &estimate::calls(n, p), &self.driving)) else { return };
+        let min = |s: f64| mmss((s / 60.0) as f32);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{} {}", tr("Estimated:", "Расчётное:"), min(e.total()))).strong()).on_hover_text(tr("Driven along this trip's own way: by the speed limits, the bends, the stops it calls at and the traffic lights' programs", "По пути этого рейса: с учётом ограничений скорости, поворотов, остановок и программ светофоров"));
+            if ui.button(tr("Use for the trip", "Взять для рейса")).on_hover_text(tr("Only the trip's time; times fixed at stops stay", "Только время рейса; времена, закреплённые на остановках, остаются")).clicked() {
+                profile::set_total(p, n, estimate::minutes(e.total()));
+            }
+            if ui.button(tr("Use at every stop", "Взять для каждой остановки")).on_hover_text(tr("The trip's time, and the time at each stop as the bus gets there", "Время рейса и время на каждой остановке по ходу автобуса")).clicked() {
+                estimate::fix_times(p, &e);
+            }
+        });
+        let parts = format!("{} {} · {} {} ({}) · {} {} · {} {}", tr("driving", "движение"), min(e.drive), tr("lights", "светофоры"), min(e.lights), e.light_count, tr("stops", "остановки"), min(e.stands.iter().sum()), tr("traffic", "помехи"), min(e.traffic));
+        ui.label(RichText::new(parts).small().color(pal().text_dim));
+        ui.horizontal_wrapped(|ui| {
+            let d = &mut self.driving;
+            ui.label(tr("Top speed", "Макс. скорость"));
+            ui.add(egui::DragValue::new(&mut d.top).range(20.0..=120.0).speed(1.0).max_decimals(0).suffix(tr(" km/h", " км/ч")));
+            ui.label(tr("At a stop", "На остановке"));
+            ui.add(egui::DragValue::new(&mut d.stop).range(0.0..=300.0).speed(1.0).max_decimals(0).suffix(tr(" s", " с")));
+            ui.label(tr("Traffic", "Помехи")).on_hover_text(tr("What other traffic adds to the driving time", "Насколько другой транспорт удлиняет движение"));
+            let mut t = d.traffic * 100.0;
+            if ui.add(egui::DragValue::new(&mut t).range(0.0..=200.0).speed(1.0).max_decimals(0).suffix(" %")).changed() {
+                d.traffic = t / 100.0;
+            }
+        });
+        if self.see_times {
+            ui.scroll_to_cursor(Some(egui::Align::Center));
         }
     }
 

@@ -38,8 +38,12 @@ impl TimetableUi {
     }
 
     /// The trip's way set to `lanes`, picked by hand from now on.
-    fn set_way(&mut self, doc: &mut Document, name: &str, lanes: &[usize]) {
+    pub(super) fn set_way(&mut self, doc: &mut Document, name: &str, lanes: &[usize]) {
+        if self.hold_way(&doc.timetable, name, lanes) {
+            return;
+        }
         let Some(net) = &self.net else { return };
+        let was = doc.timetable.track(name).map(|t| t.entries.clone());
         let r = keep_by_hand(net, &mut self.files, doc, name, lanes);
         if r.problems.is_empty() {
             self.problems.remove(&lower(name));
@@ -48,6 +52,7 @@ impl TimetableUi {
         }
         self.routed.remove(&lower(name));
         self.shown = None;
+        self.others_follow(doc, name, was);
     }
 
     /// While the paths are being picked, a click in the view puts the path under it into the
@@ -72,6 +77,10 @@ impl TimetableUi {
         let Some(net) = &self.net else { return };
         let hand = doc.timetable.by_hand(name);
         let lanes = self.way_lanes(doc, name);
+        let others = doc.timetable.sharers(name);
+        if !others.is_empty() {
+            ui.add(egui::Label::new(RichText::new(format!("{} {}", tr("Track shared with:", "Общий путь с:"), others.join(", "))).small().color(pal().text_dim)).wrap());
+        }
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             let label = if self.way_edit { tr("Done picking paths", "Готово") } else { tr("Pick the paths on the map", "Выбрать пути на карте") };
@@ -101,6 +110,17 @@ impl TimetableUi {
                     actions.push(Action::LookAt(net.lanes[lanes[k]].pts.last().unwrap().truncate()));
                 }
             });
+        }
+        // (a trip from another program is only mended when asked to)
+        if doc.timetable.authored(name) {
+            let gone = doc.timetable.track(name).map(|t| way::lanes_of_track(net, &t.entries, &doc.order).iter().filter(|l| l.is_none()).count()).unwrap_or(0);
+            if gone > 0 {
+                ui.label(coloured(icons::labelled(Icon::Warning, &format!("{} {gone}", tr("Paths of its track that are not on the map:", "Путей его маршрута нет на карте:"))), pal().warn));
+            }
+            if (gone > 0 || !gaps.is_empty()) && ui.button(icons::labelled(Icon::Route, tr("Mend the way", "Починить путь"))).on_hover_text(tr("Finds the way anew only between the stops where it breaks; the rest stays", "Находит путь заново только между остановками, где он прерывается; остальное не меняется")).clicked() {
+                doc.timetable.mend_way(name);
+                self.shown = None;
+            }
         }
         if lanes.is_empty() {
             return;

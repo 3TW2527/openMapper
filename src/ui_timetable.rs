@@ -24,6 +24,7 @@ use crate::ui::Action;
 use crate::theme::pal;
 
 mod times;
+mod share;
 mod trips;
 mod via;
 mod way;
@@ -33,9 +34,6 @@ const VIA: [f32; 4] = [1.0, 0.85, 0.2, 0.95];
 
 /// How near a click must be to a stop to pick it (m).
 const PICK_REACH: f64 = 12.0;
-
-/// An average bus with its stops: what a trip's time is guessed from (km/h).
-const BUS_SPEED: f64 = 22.0;
 
 /// A stop of the map: tile, IDCode, its name (the object's label) and where it stands.
 #[derive(Clone)]
@@ -103,6 +101,17 @@ pub struct TimetableUi {
     trip_filter: String,
     /// The trip's time profile shown (its place in the list).
     profile: usize,
+    /// How the bus is driven that a trip's time is reckoned with.
+    driving: timetable::estimate::Driving,
+    /// The trip's time is scrolled into sight (`OPENMAPPER_TIMETABLE=<line>:times`).
+    see_times: bool,
+    /// Whether an edit is for all trips of a track is asked (see [`share`]).
+    ask: Option<share::Ask>,
+    /// The trip whose edits are for all trips of its track, while it is the one shown.
+    for_all: Option<String>,
+    ask_now: bool,
+    /// To be told in the window.
+    notes: Vec<String>,
 }
 
 /// What the route shown was found on: the roads and the waypoints.
@@ -120,6 +129,17 @@ fn lower(s: &str) -> String {
 /// say).
 fn ways_for(set: &HashMap<String, Ways>, doc: &Document, net: &Network, name: &str) -> Option<Ways> {
     set.get(&lower(name)).copied().or_else(|| route::ways_of(&doc.timetable, name, net, &doc.order))
+}
+
+/// The way of trip `name` through its stops at `pos`: along the track it was read with where it
+/// has one (unless it was set here to drive on the other kind of way), else along the roads.
+fn found(set: &HashMap<String, Ways>, doc: &Document, net: &Network, name: &str, pos: &[Option<DVec3>]) -> Route {
+    let left = doc.global.left_hand_traffic;
+    let ways = ways_for(set, doc, net, name);
+    if let Some(r) = timetable::kept::way(net, &doc.timetable, name, &doc.order, pos, left).filter(|r| ways.is_none() || r.ways == ways) {
+        return r;
+    }
+    route::find_via(net, pos, left, ways, &timetable::via::lanes(net, &doc.timetable.vias(name)))
 }
 
 /// A trip's time (minutes): its first profile's.
@@ -182,6 +202,8 @@ impl TimetableUi {
         self.want_line = Some(l.to_string());
         self.tours_tab = tab == "tours" || tab == "holidays";
         self.holidays_open = tab == "holidays";
+        self.see_times = tab == "times";
+        self.ask_now = tab == "shared";
     }
 
     /// The demo map's line (`OPENMAPPER_DEMO` with `OPENMAPPER_TIMETABLE`): stops on both
@@ -287,9 +309,13 @@ impl TimetableUi {
 
     /// Find the routes of the trips whose stops changed and keep them in the timetable.
     fn reroute(&mut self, doc: &mut Document) {
-        let Some(net) = &self.net else { return };
+        if self.net.is_none() {
+            return;
+        }
         let names: Vec<String> = std::mem::take(&mut doc.timetable.reroute).into_iter().collect();
         for name in names {
+            let Some(net) = &self.net else { return };
+            let mut followed = Vec::new();
             let Some(trip) = doc.timetable.trip(&name).cloned() else { continue };
             if doc.timetable.by_hand(&name) {
                 // (paths picked by hand stay: the stops are found along them again)
@@ -308,16 +334,21 @@ impl TimetableUi {
                 continue;
             }
             let pos: Vec<Option<DVec3>> = trip.stations.iter().map(|id| timetable::stop_world(doc, &mut self.files, *id)).collect();
-            let r = route::find_via(net, &pos, doc.global.left_hand_traffic, ways_for(&self.ways, doc, net, &name), &timetable::via::lanes(net, &doc.timetable.vias(&name)));
+            let r = found(&self.ways, doc, net, &name, &pos);
             if r.ok() {
                 let track = r.track(net, &doc.order);
                 let links = r.links(net, &doc.order, &trip.stations);
+                let was = doc.timetable.track(&trip.name).map(|t| t.entries.clone());
                 doc.timetable.set_route(&trip.name, track, links, r.placed());
+                followed.push((trip.name.clone(), was));
                 self.problems.remove(&name);
             } else {
                 self.problems.insert(name.clone(), r.problems.clone());
             }
             self.routed.insert(name, self.net_key);
+            for (trip, was) in followed {
+                self.others_follow(doc, &trip, was);
+            }
         }
     }
 
@@ -410,7 +441,7 @@ impl TimetableUi {
         if self.map.as_ref() != Some(&dir) {
             // another map: start afresh
             let (open, want_line, want_trip, want_new, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.want_trip.take(), self.want_new.take(), self.tours_tab, self.holidays_open);
-            *self = TimetableUi { open, want_line, want_trip, want_new, tours_tab, holidays_open, map: Some(dir), ..TimetableUi::new() };
+            *self = TimetableUi { open, want_line, want_trip, want_new, tours_tab, holidays_open, see_times: self.see_times, ask_now: self.ask_now, map: Some(dir), ..TimetableUi::new() };
         }
         if !self.open {
             self.picking = false;
@@ -423,6 +454,9 @@ impl TimetableUi {
         let Some(doc) = ed.doc.as_mut() else { return };
         self.ensure_net(doc, roots);
         self.reroute(doc);
+        for text in self.notes.drain(..) {
+            ed.toasts.push(crate::editor::Toast { text, at: std::time::Instant::now(), error: true });
+        }
         if let Some(w) = self.want_line.take() {
             let tt = &doc.timetable;
             let l = tt.lines.iter().find(|l| l.name.eq_ignore_ascii_case(&w)).or(tt.lines.first()).map(|l| l.name.clone());
@@ -440,6 +474,11 @@ impl TimetableUi {
         // (what it was before this frame's edits, for undo)
         let before = doc.timetable.clone();
         let traffic_before = doc.traffic.clone();
+        let ways_before = self.ways.clone();
+        if std::mem::take(&mut self.ask_now) {
+            self.ask_at_once(doc);
+        }
+        self.ask_shared(ctx, doc);
         if let Some(by_paths) = self.want_new.take() {
             let name = doc.timetable.add_trip("", if by_paths { "Track" } else { "Trip" }, Vec::new());
             self.show_all_trips(&doc.timetable);
@@ -467,6 +506,9 @@ impl TimetableUi {
             self.via_edit = None;
             ed.pick_mode = false;
         }
+        if let Some(doc) = ed.doc.as_mut() {
+            self.hold_edits(doc, &before, ways_before);
+        }
         let Some(doc) = ed.doc.as_ref() else { return };
         // (a depot added for tours that all name a group changes only the traffic: a step too)
         let timetable = !before.same_content(&doc.timetable);
@@ -485,6 +527,10 @@ impl TimetableUi {
         }
         ed.pick_mode = self.picking || self.way_edit || self.via_edit.is_some();
         if !ed.pick_mode {
+            ed.picked = None;
+            return;
+        }
+        if self.ask.is_some() {
             ed.picked = None;
             return;
         }
@@ -532,8 +578,8 @@ impl TimetableUi {
         };
         let vias = doc.timetable.vias(&trip.name);
         // (found here, else as its file has it)
-        let found = self.routed.contains_key(&lower(&trip.name)) || !vias.is_empty();
-        let state = shown_key(self.net_key, &vias, found);
+        let found_here = self.routed.contains_key(&lower(&trip.name)) || !vias.is_empty();
+        let state = shown_key(self.net_key, &vias, found_here);
         if let Some((n, s, k, _)) = &self.shown {
             if n == &trip.name && s == &trip.stations && *k == state && !doc.timetable.by_hand(&trip.name) {
                 return;
@@ -548,13 +594,13 @@ impl TimetableUi {
             return;
         }
         // (the way saved is shown, not one found anew: it may have been led another way)
-        let saved = if found || pos.len() < 2 { None } else { way::saved_lanes(net, doc, &trip.name) };
+        let saved = if found_here || pos.len() < 2 || doc.timetable.authored(&trip.name) { None } else { way::saved_lanes(net, doc, &trip.name) };
         let saved = saved.filter(|l| !l.is_empty() && crate::timetable::way::gaps(net, l).is_empty()).map(|l| Route { by_hand: false, ..crate::timetable::way::along(net, &l, &pos, doc.global.left_hand_traffic) }).filter(|r| r.ok());
         if let Some(r) = saved {
             self.shown = Some((trip.name.clone(), trip.stations.clone(), state, r));
             return;
         }
-        let r = if pos.len() >= 2 { route::find_via(net, &pos, doc.global.left_hand_traffic, ways_for(&self.ways, doc, net, &trip.name), &timetable::via::lanes(net, &vias)) } else { Route::default() };
+        let r = if pos.len() >= 2 { found(&self.ways, doc, net, &trip.name, &pos) } else { Route::default() };
         self.shown = Some((trip.name.clone(), trip.stations.clone(), state, r));
     }
 
@@ -627,6 +673,7 @@ impl TimetableUi {
     fn select_trip(&mut self, name: Option<String>) {
         self.trip_name = name.clone().unwrap_or_default();
         self.trip = name;
+        self.for_all = None;
         self.picking = false;
         self.way_edit = false;
         self.via_edit = None;
@@ -794,7 +841,7 @@ impl TimetableUi {
             }
         });
         if !t.stations_legacy.is_empty() {
-            ui.label(RichText::new(tr("This trip runs on a track of its own (a train): its stops are kept as they are.", "Этот рейс идёт по своему пути (поезд): его остановки остаются как есть.")).color(pal().text_dim));
+            ui.label(RichText::new(tr("The stops in this trip's file can't be made out: they are kept as they are.", "Остановки в файле этого рейса не разобрать: они остаются как есть.")).color(pal().text_dim));
             return;
         }
         let _ = line;
@@ -940,7 +987,7 @@ impl TimetableUi {
             }
             Some(r) if r.ok() => {
                 let along = if r.ways == Some(Ways::Rail) { tr("km along the tracks (blue in the view)", "км по рельсам (синим на карте)") } else { tr("km along the roads (blue in the view)", "км по дорогам (синим на карте)") };
-                let what = if r.by_hand { tr("Way picked by hand:", "Путь выбран вручную:") } else { tr("Route found:", "Путь найден:") };
+                let what = if r.by_hand { tr("Way picked by hand:", "Путь выбран вручную:") } else if tt.on_own_track(&name) { tr("Its own track:", "Свой путь:") } else { tr("Route found:", "Путь найден:") };
                 ui.label(RichText::new(format!("{} {:.2} {}", what, r.length() / 1000.0, along)).color(pal().ok));
                 for &leg in &r.against {
                     let name_of = |i: usize| stations.get(i).map(|id| self.stop_name(tt, *id)).unwrap_or_default();
@@ -973,8 +1020,8 @@ impl TimetableUi {
             Some(r) => r.legs.clone(),
             None => stations.windows(2).map(|w| doc.timetable.links.iter().find(|l| l.from_id == w[0] && l.to_id == w[1]).map(|l| l.length).unwrap_or(0.0)).collect(),
         };
-        let route_len = shown.filter(|r| r.ok()).map(|r| r.length());
-        self.times_section(ui, &mut doc.timetable, &name, &stations, &legs, route_len);
+        let route = shown.filter(|r| r.ok()).cloned();
+        self.times_section(ui, &mut doc.timetable, &name, &stations, &legs, route.as_ref());
         self.serve_section(ui, &mut doc.timetable, &name, &stations);
     }
 

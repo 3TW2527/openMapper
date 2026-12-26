@@ -190,7 +190,8 @@ pub fn stale_trips(tt: &super::Timetable, net: &Network, order: &[TileKey], on_m
         None => Fit::Broken,
     };
     let mut out = Vec::new();
-    for trip in &tt.trips {
+    // (one another program made is not touched behind the mapper's back)
+    for trip in tt.trips.iter().filter(|t| !tt.authored(&t.name)) {
         let fits: Vec<Fit> = match tt.track(&trip.name) {
             Some(t) => t.entries.iter().filter_map(|e| match e.values[..] {
                 [id, path, tile, _, len, ..] => Some(fit(id, path, tile, len)),
@@ -347,6 +348,21 @@ fn way(found: &HashMap<usize, Reach>, a: usize, b: usize) -> Vec<usize> {
     out
 }
 
+/// The lanes that lead from the end of `a` to the start of `b` (neither in), where a track has a
+/// path the map does not: a short way over the hole, None where only a way round would do.
+pub fn bridge(net: &Network, a: usize, b: usize) -> Option<Vec<usize>> {
+    let (la, lb) = (&net.lanes[a], &net.lanes[b]);
+    if la.next.contains(&b) || super::way::beside(net, a, b) {
+        return Some(Vec::new());
+    }
+    let max = (lb.pts[0] - *la.pts.last()?).truncate().length() * 1.5 + 50.0;
+    // (from its start, so that a change to the lane beside is not a way back)
+    let found = search(net, a, 0.0, la.length() + max);
+    found.get(&b).filter(|r| r.metres <= la.length() + max)?;
+    let w = way(&found, a, b);
+    Some(w[1..w.len() - 1].to_vec())
+}
+
 /// The way through the stops at `positions` (None: no such object) on `ways`, or, not
 /// given, on the roads or the tracks: on those the trip can drive, and where it can drive on
 /// both, on those its stops stand nearer (a tram's stop stands at its track, a bus's at the
@@ -361,13 +377,13 @@ pub fn find_via(net: &Network, positions: &[Option<DVec3>], left_hand: bool, way
     // (a waypoint says itself what is driven on)
     let ways = ways.or_else(|| vias.first().and_then(|v| v.1.first()).map(|&l| if net.lanes[l].rail { Ways::Rail } else { Ways::Road }));
     if let Some(w) = ways {
-        return find_on(net, positions, left_hand, w, vias);
+        return find_on(net, positions, left_hand, w, vias, &[]);
     }
-    let road = find_on(net, positions, left_hand, Ways::Road, vias);
+    let road = find_on(net, positions, left_hand, Ways::Road, vias, &[]);
     if !net.lanes.iter().any(|l| l.rail) {
         return road;
     }
-    let rail = find_on(net, positions, left_hand, Ways::Rail, vias);
+    let rail = find_on(net, positions, left_hand, Ways::Rail, vias, &[]);
     let off = |r: &Route| r.stops.iter().map(|s| s.1.off).sum::<f64>();
     let no_road = |r: &Route| r.problems.iter().any(|p| matches!(p, Problem::NoRoad(_)));
     match (road.ok(), rail.ok()) {
@@ -379,6 +395,11 @@ pub fn find_via(net: &Network, positions: &[Option<DVec3>], left_hand: bool, way
         (false, false) if !no_road(&rail) && no_road(&road) => rail,
         (false, false) => road,
     }
+}
+
+/// As [`find_via`] on `ways`, a stop with a place in `pins` served there and nowhere else.
+pub fn find_pinned(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Ways, vias: &[(usize, Vec<usize>)], pins: &[Option<StopOn>]) -> Route {
+    find_on(net, positions, left_hand, ways, vias, pins)
 }
 
 /// A new trip of `line` through the map's stops `stops` (IDCodes, in order), its way found
@@ -449,14 +470,17 @@ struct Best {
 
 /// The way through the stops (and waypoints) on `ways`, the lanes chosen for all stops at once
 /// so that the whole trip is shortest.
-fn find_on(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Ways, vias: &[(usize, Vec<usize>)]) -> Route {
+fn find_on(net: &Network, positions: &[Option<DVec3>], left_hand: bool, ways: Ways, vias: &[(usize, Vec<usize>)], pins: &[Option<StopOn>]) -> Route {
     let mut r = Route { ways: Some(ways), ..Default::default() };
     let mut points: Vec<Point> = Vec::new();
     for (i, p) in positions.iter().enumerate() {
         match p {
             None => r.problems.push(Problem::NoObject(i)),
             Some(p) => {
-                let cands = candidates(net, *p, left_hand, ways);
+                let cands = match pins.get(i) {
+                    Some(Some(on)) => vec![(*on, 0.0)],
+                    _ => candidates(net, *p, left_hand, ways),
+                };
                 if cands.is_empty() {
                     r.problems.push(Problem::NoRoad(i));
                 }

@@ -6,7 +6,22 @@ version from this file.
 
 ## Unreleased
 
+### Added
+- **A trip's time reckoned from its way**: the bus is driven along the trip's own track by the
+  speed limits, the bends, the stops it calls at and the traffic lights' programs. The estimate
+  says what it is made of, and is taken over for the trip or for every stop. The bus's top speed,
+  the time at a stop and what other traffic costs can be set.
+
 ### Changed
+- **Every type 1 trip can be edited**, whatever program made it: its stops, its way, waypoints,
+  times and how the stops are served. It drives the track it has: a way is only found anew between
+  stops where that no longer serves (a stop off it, a waypoint). Where the track is broken it is
+  mended on request. A trip that is not edited keeps its files, one whose times alone are edited
+  its stops to the letter.
+- **A track several trips share** is only changed when asked: before the first edit of such a
+  trip's way the window asks whether to edit it for all of them (their stops follow; a trip with
+  a stop the track no longer passes keeps the old one as its own) or to make a copy for this trip,
+  under a name you give.
 - **New trips are OMSI's type 1**: a trip made here is saved with `[station]` rows that place
   its stops on its own track (`.ttr`), which the trip names, instead of `[station_typ2]` stops
   that go by the station links. Its stops can still be changed when the map is opened again.
