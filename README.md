@@ -18,8 +18,8 @@
 > [!NOTE]
 > **This is the OMSI classic fork** of [openMapper](https://github.com/openOMSI-org/openMapper): a second
 > layout with the tabs, mouse and keys of OMSI 2's own editor, and an option to edit maps directly in the
-> OMSI 2 folder. See [OMSI-CLASSIC.md](OMSI-CLASSIC.md). The downloads listed below are openMapper's own
-> releases, which do not include OMSI classic.
+> OMSI 2 folder. See [OMSI-CLASSIC.md](OMSI-CLASSIC.md). The download below is this
+> fork's own; openMapper's releases do not include OMSI classic.
 
 > [!WARNING]
 > **Early release. Expect bugs.** openMapper is in an early stage of development: things may be
@@ -39,23 +39,20 @@ experienced map makers.
 
 ## Download
 
-Every release is on the [**Releases**](https://github.com/turbo-devv/openMapper/releases)
-page, built by GitHub Actions for each system and processor:
+The latest OMSI classic release is
+[**0.3.15-1**](https://github.com/3TW2527/openMapper/releases/tag/classic-0.3.15-1), made from openMapper 0.3.15:
 
-| Platform | Intel / AMD (x64) | ARM64 |
-| --- | --- | --- |
-| Windows 10 / 11 | `openMapper-0.3.15-windows-x64-setup.exe` or `-windows-x64.zip` | `openMapper-0.3.15-windows-arm64-setup.exe` or `-windows-arm64.zip` |
-| macOS 11 or newer | `openMapper-0.3.15-macos-x64.dmg` or `-macos-x64.zip` | `openMapper-0.3.15-macos-arm64.dmg` or `-macos-arm64.zip` (Apple silicon) |
-| Linux | `openMapper-0.3.15-linux-x64.tar.gz` | `openMapper-0.3.15-linux-arm64.tar.gz` |
+| Platform | Intel / AMD (x64) |
+| --- | --- |
+| Windows 10 / 11 | [`openMapper-OMSI-classic-0.3.15-1-windows-x64.zip`](https://github.com/3TW2527/openMapper/releases/download/classic-0.3.15-1/openMapper-OMSI-classic-0.3.15-1-windows-x64.zip) |
 
-* **Windows:** run the `-setup.exe`: it installs for you alone (no administrator rights), adds
-  a Start menu entry and a desktop shortcut, and `Settings > Apps` removes it again. Or unpack the zip
-  and run `openmapper.exe`: nothing else is needed either way.
-* **macOS:** open the `.dmg` and drag `openMapper` onto Applications. The app is not notarised: the
-  first time, right-click it and choose Open (or System Settings > Privacy & Security > Open Anyway).
-  The zip holds the same `openMapper.app`.
-* **Linux:** unpack the archive and run `./openmapper`; `openmapper.desktop` and the icon are in
-  the folder for a menu entry. It needs GTK 3 for the file dialogs and a Vulkan or OpenGL driver.
+Unpack the folder anywhere and run `openmapper.exe`: nothing else has to be installed. The program is
+not signed, so Windows may show a warning at the first start. It keeps its own settings, so an
+openMapper installed beside it stays as it is.
+
+All versions are on the [**Releases**](https://github.com/3TW2527/openMapper/releases) page. There is no OMSI classic
+package for ARM64, macOS or Linux. openMapper itself, without OMSI classic, has
+[its own releases](https://github.com/openOMSI-org/openMapper/releases) for those.
 
 New to it? [Your first map](docs/TUTORIAL.md) walks you from an empty window to a map you
 can drive in service.
