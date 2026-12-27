@@ -56,10 +56,22 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
   all of them or to make a copy for this trip, under a new name.
 - The time under Estimated is reckoned along the trip's way: speed limits, bends, stops and traffic
   lights. Top speed, time at a stop and other traffic are set beside it.
+- A trip's stops and track are edited in the panel on the right (Tracks & Trips): click the trip in
+  the list. The window (Edit Timetable..., or "Times and tours…" there) is for lines, tours, times
+  and vehicles.
+- To change a track, press "Edit the paths on the map" and click a path of the way (blue): it turns
+  orange, and everything before it stays. Then click the lane the bus is to take next. The way leads
+  over it and back to the old way; it keeps to that lane until the way turns off or the next stop
+  comes. The next click goes on from there. A path in the list can be clicked instead.
+- Before you click, green shows what is new and red what is left out. If the old way was a detour
+  (over 30 m longer up to the next stop), it is left out; "Keep detours after it" prevents that.
+- A click takes one path, the one drawn white under the cursor, with its number beside it. Where
+  several lie on each other the panel lists the others. "Before the start" leads the way in from
+  further back; the bin in the list takes a path out.
 - To lead a trip's automatic way over a certain road, press the fork icon beside the stop before
-  it and click the path; the rest is still found by itself. Several can be clicked, in driving
+  it and click the path (the exact lane, drawn white); the rest is still found by itself. Several can be clicked, in driving
   order. The track found is what is saved, not the waypoint.
-- Tracks & Trips, Signal Rts and Chrono list what there is; editing opens openMapper's windows.
+- Signal Rts and Chrono list what there is; editing opens openMapper's windows.
 - Spline-Exp. writes the splines as a tile file has them, not in the original's own format.
 - There is no Create Roadmap/Lightmap, Find Zero-Splines, Background Image, Convert to World
   Coordinates, Auto Rot. All, Wireframe or Boundingboxes.

@@ -357,6 +357,14 @@ impl App {
         log::info!("{step}: selected {:?} at {at:?}, held {}, eye yaw {:.1} pitch {:.1} distance {:.1}", self.ed.selected, self.ed.classic_holding(), self.cam.yaw, self.cam.pitch, self.cam.distance);
     }
 
+    /// OMSI classic: the tab of the tracks and trips comes up.
+    pub(super) fn show_tracks_tab(&mut self) {
+        use crate::classic::Tab;
+        if self.ed.classic.on && self.ed.classic.tab != Tab::TracksTrips {
+            self.ed.classic_open(Tab::TracksTrips);
+        }
+    }
+
     /// OMSI classic's Load... and Load directory!: the types chosen come into its lists.
     pub(super) fn classic_load(&mut self, spline: bool, directory: bool) {
         let Some(roots) = &self.roots else { return };

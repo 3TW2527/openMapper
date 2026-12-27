@@ -782,6 +782,7 @@ impl ApplicationHandler for App {
                             } else if self.ed.tool == Tool::Select && self.ed.hover.is_none() && self.ed.ruler.is_none() && !self.ed.cordon_drawing() {
                                 // drag the map by its empty ground
                                 self.mouse.grab = true;
+                                self.mouse.press = self.mouse.pos;
                                 self.mouse.grab_anchor = self.grab_point();
                                 self.ed.select(None);
                             } else {
@@ -800,6 +801,12 @@ impl ApplicationHandler for App {
                                     self.ed.finish_box(assets, &self.cam, (v.min.x, v.min.y, v.width(), v.height()), self.keys.shift);
                                 }
                                 self.ed.select_box = None;
+                            }
+                            // (a path or a stop is being picked: a click is one wherever it is, only
+                            // a drag moves the map)
+                            let (dx, dy) = (self.mouse.pos.0 - self.mouse.press.0, self.mouse.pos.1 - self.mouse.press.1);
+                            if self.mouse.grab && !self.mouse.left && self.ed.pick_mode && self.ed.tool == Tool::Select && dx * dx + dy * dy <= 6.0 * 6.0 {
+                                self.ed.picked = Some((self.ed.hover, self.ed.cursor));
                             }
                             if self.mouse.left {
                                 let (dx, dy) = (self.mouse.pos.0 - self.mouse.press.0, self.mouse.pos.1 - self.mouse.press.1);

@@ -66,10 +66,9 @@ impl TimetableUi {
         if let Some(t) = self.trip.clone() {
             if doc.timetable.trip(&t).is_some() {
                 ui.add_space(4.0);
-                let line = doc.timetable.trip(&t).map(|x| x.line.trim().to_string()).unwrap_or_default();
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    self.trip_panel(ui, doc, &line, &t, toasts, actions);
+                    self.trip_panel(ui, doc, &t, self.part, toasts, actions);
                 });
             } else {
                 self.trip = None;

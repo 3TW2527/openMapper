@@ -12,7 +12,18 @@ version from this file.
   says what it is made of, and is taken over for the trip or for every stop. The bus's top speed,
   the time at a stop and what other traffic costs can be set.
 
+- **A trip's way is edited after a path you choose**: click a path of the way, then the lane the bus
+  is to take next. What comes before stays, the way goes back to the old one after it, and a detour
+  up to the next stop is left out (or kept, as you like). The view shows beforehand what is added
+  and what is left out.
+
 ### Changed
+- **Clicks take the exact lane**: the path under the cursor is drawn in the view with its number, also
+  on bridges, where the road below was taken before. For the way, waypoints and station links.
+- **A click while picking is never lost**: where nothing was under the cursor (an invisible street,
+  a road the view did not take for one) it dragged the map instead of picking the path or stop.
+- **OMSI classic: a trip's stops and track are edited in the panel on the right**; the window is for
+  lines, tours, times and vehicles.
 - **Every type 1 trip can be edited**, whatever program made it: its stops, its way, waypoints,
   times and how the stops are served. It drives the track it has: a way is only found anew between
   stops where that no longer serves (a stop off it, a waypoint). Where the track is broken it is

@@ -949,6 +949,85 @@ pub(crate) fn road_net() -> Network {
     net
 }
 
+/// A road of five pieces with two lanes each way of driving (path 0 at y 0, path 1 at 3.5), and a
+/// way round of 400 m from lane 0's third piece to its fifth.
+fn two_lanes() -> (Network, impl Fn(i64, usize) -> usize) {
+    let mut net = Network::default();
+    let mut add = |id: i64, path: usize, pts: Vec<(f64, f64)>, spline: bool| {
+        let p: Vec<DVec3> = pts.iter().map(|&(x, y)| DVec3::new(x, y, 0.0)).collect();
+        let len = p.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+        net.add(PathKey { tile: (0, 0), id, path }, p, len, 0, 0, (spline, false));
+    };
+    for i in 0..5 {
+        for (path, y) in [(0, 0.0), (1, 3.5)] {
+            add(i + 1, path, vec![(i as f64 * 100.0, y), ((i + 1) as f64 * 100.0, y)], true);
+        }
+    }
+    add(20, 0, vec![(300.0, 0.0), (310.0, -2.0), (350.0, -190.0), (390.0, -2.0), (400.0, 0.0)], false);
+    net.link();
+    let by: std::collections::HashMap<(i64, usize), usize> = net.lanes.iter().enumerate().filter(|(_, l)| !l.against).map(|(i, l)| ((l.key.id, l.key.path), i)).collect();
+    (net, move |id, path| by[&(id, path)])
+}
+
+#[test]
+fn an_edit_goes_on_after_the_path_chosen() {
+    let (net, l) = two_lanes();
+    let old: Vec<usize> = (1..=5).map(|i| l(i, 0)).collect();
+    // the lane beside is kept to until the way ends, then left again
+    let e = way::go_on(&net, &old, 1, l(3, 1), None, false);
+    assert_eq!(e.lanes[..2], old[..2], "nothing changes before it");
+    assert_eq!(e.lanes[e.at], l(3, 1));
+    assert!(e.lanes.contains(&l(4, 1)), "{:?}", e.lanes);
+    assert_eq!(e.lanes.last(), old.last());
+    assert!(way::gaps(&net, &e.lanes).is_empty(), "{:?}", e.lanes);
+    // the next click goes on from there: back to the other lane where it is wanted
+    let f = way::go_on(&net, &e.lanes, e.at, l(4, 0), None, false);
+    assert!(way::gaps(&net, &f.lanes).is_empty(), "{:?}", f.lanes);
+    assert_eq!(f.lanes[f.at..], [l(4, 0), l(5, 0)]);
+    // a lane change on the very road chosen
+    let g = way::go_on(&net, &old, 1, l(2, 1), None, false);
+    assert_eq!(g.lanes[..3], [l(1, 0), l(2, 0), l(2, 1)]);
+    assert!(way::gaps(&net, &g.lanes).is_empty());
+}
+
+#[test]
+fn another_lane_leaves_a_detour_out() {
+    let (net, l) = two_lanes();
+    let old = vec![l(1, 0), l(2, 0), l(3, 0), l(20, 0), l(5, 0)];
+    assert!(way::gaps(&net, &old).is_empty());
+    let e = way::go_on(&net, &old, 1, l(3, 1), None, false);
+    assert!(!e.lanes.contains(&l(20, 0)), "{:?}", e.lanes);
+    assert!(way::gaps(&net, &e.lanes).is_empty() && e.lanes.last() == old.last(), "{:?}", e.lanes);
+    // (kept when asked for)
+    let k = way::go_on(&net, &old, 1, l(3, 1), None, true);
+    assert!(k.lanes.contains(&l(20, 0)) && way::gaps(&net, &k.lanes).is_empty(), "{:?}", k.lanes);
+    // begun further back
+    let b = way::begin_at(&net, &old[2..], l(1, 1));
+    assert!(b.lanes[0] == l(1, 1) && b.lanes.ends_with(&old[2..]) && way::gaps(&net, &b.lanes).is_empty(), "{:?}", b.lanes);
+}
+
+#[test]
+fn the_lane_seen_under_the_cursor_is_picked() {
+    let mut net = Network::default();
+    let mut add = |id: i64, path: usize, y: f64, z: f64, d: i32| net.add(PathKey { tile: (0, 0), id, path }, vec![DVec3::new(0.0, y, z), DVec3::new(100.0, y, z)], 100.0, 0, d, (true, false));
+    // a bridge 8 m up with lanes at 0, 5 and 10, a road under it with a lane at 14
+    for (p, y) in [(0, 0.0), (1, 5.0), (2, 10.0)] {
+        add(1, p, y, 8.0, 0);
+    }
+    add(2, 0, 14.0, 0.0, 0);
+    net.link();
+    let key = |i: usize| (net.lanes[i].key.id, net.lanes[i].key.path);
+    let eye = DVec3::new(50.0, -30.0, 38.0);
+    for (p, y) in [(0usize, 0.4), (1, 5.9), (2, 9.0)] {
+        let hit = way::lanes_under(&net, (eye, DVec3::new(50.0, y, 8.0) - eye), 4.0, route::Ways::Road);
+        assert_eq!(hit.first().map(|&i| key(i)), Some((1, p)), "{hit:?}");
+    }
+    // past the bridge's edge the road below is seen
+    let hit = way::lanes_under(&net, (DVec3::new(50.0, 40.0, 30.0), DVec3::new(0.0, -26.0, -30.0)), 4.0, route::Ways::Road);
+    assert_eq!(hit.first().map(|&i| key(i)), Some((2, 0)));
+    assert!(way::lanes_under(&net, (DVec3::new(50.0, 40.0, 30.0), -DVec3::Z), 4.0, route::Ways::Road).is_empty());
+}
+
 /// A timetable as another program wrote it: trip A round by 11 to 13 (its track runs on to the
 /// end of the road), and trip B on A's track.
 pub(crate) fn authored(name: &str) -> (std::path::PathBuf, Timetable) {

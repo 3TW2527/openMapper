@@ -25,8 +25,9 @@ pub(crate) const LINK_TURN: f64 = 40.0;
 /// links them: a road object's lane a little off the road's still runs on into it.
 pub(crate) const LINK_RISE: f64 = 3.0;
 
-/// How far apart two lanes of a spline may lie for a bus to change between them (m).
-const LANE_CHANGE_WIDTH: f64 = 5.0;
+/// How far apart two lanes of a spline may lie for a bus to change between them (m). A little
+/// over the 5 m between the lanes of a motorway bridge: exactly 5 lost some to rounding.
+const LANE_CHANGE_WIDTH: f64 = 5.25;
 
 /// The `[path]` kinds the timetable drives on: car lanes and tracks (1 is a footway).
 const CAR: i32 = 0;

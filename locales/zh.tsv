@@ -6184,3 +6184,33 @@ Name of the new track	新轨迹的名称
 Make the copy	制作副本
 The changed track no longer passes every stop of these trips; they keep it as it was, as a track of their own:	修改后的轨迹不再经过以下班次的所有车站；它们保留原轨迹，作为自己的轨迹：
 Track shared with:	轨迹共用于：
+Click one to edit its stops and its track here	点击一个班次，在这里编辑它的车站和路径
+All trips and tracks	所有班次和路径
+Times and tours…	时间和车次…
+The timetable's window, on this trip	打开时刻表窗口并显示此班次
+Stops and track (panel on the right)	车站和路径（右侧面板）
+The stops the trip calls at and the paths it drives	班次停靠的车站和行驶的路径
+First click the path of the way (blue) after which it is to change	请先点击行车路线上的一条路径（蓝色），修改从它之后开始
+On the way, number	在路线中，序号
+First click a path of the way (blue)	请先点击路线上的一条路径（蓝色）
+Click: the way takes it (green new, red left out)	点击：路线改走这里（绿色为新增，红色为去除）
+Against its direction	与其方向相反
+Done with the paths	完成路径编辑
+Edit the paths on the map	在地图上编辑路径
+Edit the way after this path	从这条路径之后开始编辑路线
+Click the first path of the way, then one path after the other.	点击路线的第一条路径，然后按顺序逐条点击。
+1. Click a path of the way (blue). Everything before it stays as it is.	1. 点击路线上的一条路径（蓝色）。它之前的部分保持不变。
+Click where the way is to begin: it leads from there to its first path.	点击路线的起点：路线会从那里通到它的第一条路径。
+Editing after path	从此路径之后编辑
+2. Click the lane the bus is to take next. Click on from there, or click another blue path to edit after that one.	2. 点击巴士接下来要走的车道。可继续往下点击，或点击另一条蓝色路径，改为从那里之后编辑。
+Keep detours after it	保留其后的绕路
+On: the bus goes back to the old way as soon as it can. Off: a much shorter way on to the next stop takes the place of the old one	开启：巴士尽快回到原路线。关闭：如果到下一站有短得多的走法，就取代原路线
+Before the start	在起点之前
+Lead the way to its first path from further back	让路线从更靠前的位置开始，通到第一条路径
+Choose another path	选择另一条路径
+The way is as long as before.	路线长度不变。
+The way is now	路线现在
+longer	更长
+shorter	更短
+undo	撤销
+Several paths lie there. Another one was meant?	那里有几条路径重叠。要选的是另一条吗？

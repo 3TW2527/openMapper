@@ -14,7 +14,7 @@ use omsi_timetable::{StnLink, StnLinkEntry, TrackEntry};
 
 /// How near a click must be to a stop, and to a path (m).
 const STOP_REACH: f64 = 12.0;
-const PATH_REACH: f64 = 8.0;
+const PATH_REACH: f64 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Mode {
@@ -157,8 +157,9 @@ impl LinksTab {
             }
             Mode::Paths => {
                 let Some(p) = at else { return };
+                let ray = ed.aim.unwrap_or((p + DVec3::Z * 200.0, -DVec3::Z));
                 let ways = if d.lanes.first().is_some_and(|l| net.lanes[*l].rail) { Ways::Rail } else { Ways::Road };
-                let found = way::lane_at(net, p, PATH_REACH, ways, doc.global.left_hand_traffic).or_else(|| if d.lanes.is_empty() { way::lane_at(net, p, PATH_REACH, Ways::Rail, doc.global.left_hand_traffic) } else { None });
+                let found = way::lanes_under(net, ray, PATH_REACH, ways).first().copied().or_else(|| if d.lanes.is_empty() { way::lanes_under(net, ray, PATH_REACH, Ways::Rail).first().copied() } else { None });
                 let Some(l) = found else {
                     ed.toast(tr("No path there: click a lane of a road", "Здесь нет пути: щёлкните полосу дороги"));
                     return;

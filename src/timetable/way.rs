@@ -211,6 +211,11 @@ fn cost(net: &Network, l: usize) -> f64 {
 /// The lanes reached from the end of lane `a` within [`FILL`]: (cost to their start, the
 /// lane before), on along the lanes or across to the lane beside.
 fn search_from(net: &Network, a: usize) -> HashMap<usize, (f64, usize)> {
+    search_by(net, a, |l| cost(net, l))
+}
+
+/// [`search_from`] with a cost of its own for each lane.
+fn search_by(net: &Network, a: usize, cost: impl Fn(usize) -> f64) -> HashMap<usize, (f64, usize)> {
     let mut best: HashMap<usize, (f64, usize)> = HashMap::new();
     let mut heap = BinaryHeap::new();
     let mut done = HashSet::new();
@@ -223,7 +228,7 @@ fn search_from(net: &Network, a: usize) -> HashMap<usize, (f64, usize)> {
             continue;
         }
         let lane = &net.lanes[l];
-        let steps = lane.next.iter().map(|&n| (n, c + cost(net, l))).chain(lane.side.iter().map(|&n| (n, c + LANE_CHANGE)));
+        let steps = lane.next.iter().map(|&n| (n, c + cost(l))).chain(lane.side.iter().map(|&n| (n, c + LANE_CHANGE)));
         for (n, cn) in steps {
             if best.get(&n).map(|x| cn < x.0).unwrap_or(true) {
                 best.insert(n, (cn, l));
@@ -378,26 +383,154 @@ pub fn with_lane(net: &Network, lanes: &[usize], l: usize) -> Vec<usize> {
     out
 }
 
-/// The lane of the trip's kind of way nearest a point clicked at `p`, within `reach` metres
-/// (of a road's two lanes the one whose side of the road `p` lies on).
-pub fn lane_at(net: &Network, p: DVec3, reach: f64, ways: Ways, left_hand: bool) -> Option<usize> {
-    let mut best: Option<(usize, f64)> = None;
+/// What an edit made after a path of the way comes to (see [`go_on`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Edited {
+    pub lanes: Vec<usize>,
+    /// Where the path clicked stands in it: the next edit goes on from there.
+    pub at: usize,
+}
+
+/// How much shorter another way on must be for it to take the place of the old one (m).
+const SHORTER: f64 = 30.0;
+
+/// The way led over lane `l` (a path clicked) after its lane number `at`: up to `at` nothing
+/// changes, the lanes to `l` are filled in (along the way as it was where that leads there), and
+/// from `l` the bus goes back to the old way. It keeps to the lane clicked while that runs beside
+/// the old way. Where the road on from `l` is much shorter than the old way up to lane number
+/// `until` (the next stop's), the old way was a detour and is left out, unless `keep`.
+pub fn go_on(net: &Network, lanes: &[usize], at: usize, l: usize, until: Option<usize>, keep: bool) -> Edited {
+    let Some(&a) = lanes.get(at) else { return Edited { lanes: vec![l], at: 0 } };
+    let mut out = lanes[..=at].to_vec();
+    let after = |x: usize, from: usize| (from..lanes.len()).find(|&k| lanes[k] == x);
+    let on_way: HashSet<usize> = lanes[at + 1..].iter().copied().collect();
+    let mid = if gap(net, a, l) == 0.0 { Some(Vec::new()) } else { path_from(&search_by(net, a, |x| cost(net, x) * if on_way.contains(&x) { 0.25 } else { 1.0 }), a, l) };
+    // (how far the old way is driven before it is left)
+    let mut from = at + 1;
+    for &x in mid.iter().flatten() {
+        if let Some(k) = after(x, from) {
+            from = k + 1;
+        }
+    }
+    out.extend(mid.into_iter().flatten());
+    out.push(l);
+    let here = out.len() - 1;
+    let done = |mut out: Vec<usize>, on: Vec<usize>, j: usize| {
+        out.extend(on);
+        out.extend_from_slice(&lanes[j..]);
+        Edited { lanes: out, at: here }
+    };
+    if from >= lanes.len() {
+        return Edited { lanes: out, at: here };
+    }
+    let until = until.filter(|u| *u >= from).unwrap_or(lanes.len() - 1).min(lanes.len() - 1);
+    let mut left = vec![0.0; lanes.len() + 1];
+    for k in (0..lanes.len()).rev() {
+        // (a lane left again at its start is not driven)
+        left[k] = left[k + 1] + if k + 1 < lanes.len() && beside(net, lanes[k], lanes[k + 1]) { 0.0 } else { net.lanes[lanes[k]].length() };
+    }
+    let back = search_from(net, l);
+    let reach = |j: usize| back.get(&lanes[j]).map(|x| x.0);
+    // the shortest way on, and the soonest back on the old way
+    let shortest = (from..=until).filter_map(|j| reach(j).map(|c| (c + left[j], j))).min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    let soonest = (from..lanes.len()).filter_map(|j| reach(j).map(|c| (c + left[from] - left[j], c + left[j], j))).min_by(|x, y| x.0.total_cmp(&y.0).then(x.2.cmp(&y.2)));
+    let Some((_, old, soon)) = soonest else {
+        // (no way back within reach: what follows stays, a gap before it)
+        return done(out, Vec::new(), from);
+    };
+    if let Some((c, j)) = shortest.filter(|s| !keep && s.0 + SHORTER < old) {
+        let _ = c;
+        return done(out, path_from(&back, l, lanes[j]).unwrap_or_default(), j);
+    }
+    // beside the old way: on in the lane clicked, until it ends or the next stop comes
+    let road = |x: usize| (net.lanes[x].key.tile, net.lanes[x].key.id);
+    let start = [at].into_iter().chain(at + 1..=until).find(|&k| net.lanes[l].spline && road(lanes[k]) == road(l));
+    if let Some(mut j) = start {
+        while j <= until && road(lanes[j]) == road(l) {
+            j += 1;
+        }
+        let (mut on, mut now, mut best) = (Vec::new(), l, None);
+        while j <= until {
+            let lane = &net.lanes[now];
+            if lane.next.contains(&lanes[j]) {
+                best = Some((on.clone(), j));
+                break;
+            }
+            let Some(&n) = lane.next.iter().find(|&&n| road(n) == road(lanes[j]) && !net.lanes[n].against) else { break };
+            on.push(n);
+            now = n;
+            // (the old way may change lanes on this road itself)
+            let last = (j..=until).take_while(|&k| road(lanes[k]) == road(n)).last().unwrap_or(j);
+            if let Some(k) = (j..=last).rev().find(|&k| lanes[k] == n) {
+                on.pop();
+                best = Some((on.clone(), k));
+                break;
+            }
+            if net.lanes[n].side.contains(&lanes[last]) && (last < until || best.is_none()) {
+                best = Some((on.clone(), last));
+            }
+            j = last + 1;
+        }
+        if let Some((on, j)) = best {
+            return done(out, on, j);
+        }
+    }
+    done(out, path_from(&back, l, lanes[soon]).unwrap_or_default(), soon)
+}
+
+/// The way begun at lane `l` (a path clicked), the lanes from it to the old start filled in.
+pub fn begin_at(net: &Network, lanes: &[usize], l: usize) -> Edited {
+    let mut out = vec![l];
+    if let Some(&first) = lanes.first() {
+        out.extend(path_from(&search_from(net, l), l, first).unwrap_or_default());
+        out.extend_from_slice(lanes);
+    }
+    Edited { lanes: out, at: 0 }
+}
+
+/// The lanes of the trip's kind of way under the cursor, seen along the ray from `o` towards
+/// `d`, the one meant first: the lane whose middle is nearest the ray itself, so a lane on a
+/// bridge is hit where it is seen. Those a deck above hides are left out; of a two-way path's two
+/// directions the one traffic takes comes first.
+pub fn lanes_under(net: &Network, (o, d): (DVec3, DVec3), reach: f64, ways: Ways) -> Vec<usize> {
+    let d = d.normalize_or_zero();
+    // (lane, how far from the ray, height there)
+    let mut hit: Vec<(usize, f64, f64)> = Vec::new();
     for (i, l) in net.lanes.iter().enumerate() {
         if l.rail != (ways == Ways::Rail) {
             continue;
         }
-        let (_, off, right) = l.project(p.truncate());
-        if off > reach {
+        // (no point of a path is further from the middle of its ends than half its length)
+        let (a, b) = (l.pts[0], *l.pts.last().unwrap());
+        let m = (a + b) * 0.5 - o;
+        if (m - d * m.dot(d).max(0.0)).length() > l.length() * 0.5 + reach + 1.0 {
             continue;
         }
-        // (the way traffic drives it; a one-way path against its direction only when asked
-        // for by a click right on it)
-        let score = off + if right != left_hand { 0.0 } else { 0.5 } + if l.against { 1.0 } else { 0.0 };
-        if best.map(|b| score < b.1).unwrap_or(true) {
-            best = Some((i, score));
+        let near = l.pts.windows(2).map(|w| ray_to_segment(o, d, w[0], w[1])).min_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((off, z)) = near.filter(|n| n.0 <= reach) {
+            hit.push((i, off, z));
         }
     }
-    best.map(|b| b.0)
+    let shown: Vec<(usize, f64, f64)> = hit.iter().filter(|h| !hit.iter().any(|x| x.1 <= 2.0 && x.2 > h.2 + 3.0)).copied().collect();
+    let score = |h: &(usize, f64, f64)| h.1 + if net.lanes[h.0].against { 0.4 } else { 0.0 };
+    let mut out = shown;
+    out.sort_by(|x, y| score(x).total_cmp(&score(y)).then(x.0.cmp(&y.0)));
+    let best = out.first().map(|h| h.1).unwrap_or(0.0);
+    // (the others there: branches that start together, lanes one on the other)
+    out.retain(|h| h.1 <= best + 1.0);
+    out.into_iter().map(|h| h.0).collect()
+}
+
+/// How near the ray from `o` towards `d` (of length 1) comes to the piece from `a` to `b`, and
+/// the height of the piece there.
+fn ray_to_segment(o: DVec3, d: DVec3, a: DVec3, b: DVec3) -> (f64, f64) {
+    let (e, w) = (b - a, a - o);
+    let (ee, de) = (e.length_squared(), d.dot(e));
+    let den = ee - de * de;
+    let s = if den > 1e-9 { ((de * w.dot(d) - w.dot(e)) / den).clamp(0.0, 1.0) } else { 0.0 };
+    let q = a + e * s;
+    let t = (q - o).dot(d).max(0.0);
+    ((q - o - d * t).length(), q.z)
 }
 
 /// The way of trip `name` through its stops at `positions`: its paths picked by hand where

@@ -92,7 +92,11 @@ impl Route {
     pub fn polyline(&self, net: &Network) -> Vec<DVec3> {
         let mut out = Vec::new();
         if self.by_hand {
-            for &l in &self.lanes {
+            for (i, &l) in self.lanes.iter().enumerate() {
+                // (a lane left at its start for the one beside it is not driven)
+                if self.lanes.get(i + 1).is_some_and(|&n| super::way::beside(net, l, n)) {
+                    continue;
+                }
                 out.extend(net.lanes[l].pts.iter().copied());
             }
             return out;

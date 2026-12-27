@@ -4,19 +4,18 @@
 use super::*;
 use crate::timetable::via::Via;
 
-/// How near a click must be to a path (m).
-const REACH: f64 = 8.0;
-
 impl TimetableUi {
     /// A click in the view while waypoints are picked: the path under it is one of the way on
     /// from stop `i`, or no longer.
     pub(super) fn click_via(&mut self, ed: &mut Editor, i: usize) {
         ed.show_lanes = true;
-        let Some((_, at)) = ed.picked.take() else { return };
-        let (Some(p), Some(name), Some(net)) = (at, self.trip.clone(), &self.net) else { return };
-        let Some(doc) = ed.doc.as_mut() else { return };
-        let ways = self.ways.get(&lower(&name)).copied().or_else(|| self.shown.as_ref().filter(|s| s.0 == name).and_then(|s| s.3.ways)).unwrap_or(Ways::Road);
-        let Some(l) = crate::timetable::way::lane_at(net, p, REACH, ways, doc.global.left_hand_traffic) else {
+        if ed.picked.take().is_none() {
+            return;
+        }
+        let Some(name) = self.trip.clone() else { return };
+        let there = self.lanes_here(ed, &name);
+        let (Some(net), Some(doc)) = (&self.net, ed.doc.as_mut()) else { return };
+        let Some(&l) = there.first() else {
             ed.toasts.push(crate::editor::Toast { text: tr("No path there: click a lane of a road (View > AI lanes shows them)", "Здесь нет пути: кликните по полосе дороги (Вид > Полосы ИИ показывает их)").into(), at: std::time::Instant::now(), error: true });
             return;
         };

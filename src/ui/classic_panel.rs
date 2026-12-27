@@ -87,7 +87,7 @@ impl TypeList {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn classic_panel(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, lib: &Library, swatches: &HashMap<String, egui::TextureHandle>, wanted_swatches: &mut Vec<String>, actions: &mut Vec<Action>) {
+pub(super) fn classic_panel(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, lib: &Library, swatches: &HashMap<String, egui::TextureHandle>, wanted_swatches: &mut Vec<String>, tt: &mut crate::ui_timetable::TimetableUi, actions: &mut Vec<Action>) {
     Frame::new().inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
         ui.horizontal_wrapped(|ui| {
@@ -117,6 +117,7 @@ pub(super) fn classic_panel(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor
                             st.check.issues = None;
                         }
                     }
+                    Tab::TracksTrips if tt.panel(ui, ed, actions) => {}
                     Tab::TracksTrips => trips_tab(ui, st, &mut p, ed, actions),
                     Tab::StationLinks => p.links.show(ui, ed, actions),
                     Tab::SplineExport => export_tab(ui, ed, actions),
@@ -685,7 +686,7 @@ fn trips_tab(ui: &mut egui::Ui, st: &mut UiState, p: &mut ClassicPanel, ed: &mut
     let tt = &doc.timetable;
     ui.add_space(4.0);
     ui.label(RichText::new(format!("{} ({})", "Trips", tt.trips.len())).strong());
-    ui.label(RichText::new(tr("Click one to edit its stops, its track and its times", "Щёлкните рейс, чтобы изменить остановки, путь и время")).small().color(pal().text_dim));
+    ui.label(RichText::new(tr("Click one to edit its stops and its track here", "Щёлкните рейс, чтобы изменить здесь его остановки и путь")).small().color(pal().text_dim));
     ui.add(egui::TextEdit::singleline(&mut p.trip_filter).hint_text(tr("Filter", "Фильтр")).desired_width(f32::INFINITY));
     let f = p.trip_filter.trim().to_lowercase();
     let rows: Vec<(String, String)> = tt.trips.iter().map(|t| (format!("{}{}{}", t.name, if t.line.is_empty() { String::new() } else { format!(" · {}", t.line) }, if t.terminus.is_empty() { String::new() } else { format!(" · {}", t.terminus) }), t.name.clone())).filter(|r| f.is_empty() || r.0.to_lowercase().contains(&f)).collect();

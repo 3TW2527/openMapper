@@ -349,6 +349,7 @@ impl App {
                         game_found: self.game.is_some(),
                         texture_files: &self.texture_files,
                         prefs: &self.prefs,
+                        tt: &mut self.tt,
                         status: ui::Status { cursor, loading, gpu: gpu_name.clone(), cam: Some(crate::ui_minimap::CamView { yaw: self.cam.yaw, distance: self.cam.distance, eye: self.cam.wanted_eye().truncate() }) },
                     },
                     &mut actions,

@@ -875,7 +875,7 @@ pub struct Editor {
     /// An asset to scroll to: its path, and whether the browser asked.
     pub reveal: Option<(String, bool)>,
     /// The ray last aimed through the cursor.
-    aim: Option<(DVec3, DVec3)>,
+    pub(crate) aim: Option<(DVec3, DVec3)>,
     /// The paths of what is selected are numbered in the view (its path rules are open).
     pub path_numbers: Option<Sel>,
 }

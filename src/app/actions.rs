@@ -470,7 +470,14 @@ impl App {
         }
         // OPENMAPPER_TIMETABLE=<line>: the Lines window open on that line (checks without a person at the screen)
         if let Ok(l) = std::env::var("OPENMAPPER_TIMETABLE") {
-            self.tt.open_at(&l);
+            // (`trip:<name>`: OMSI classic's panel on that trip instead)
+            match l.strip_prefix("trip:") {
+                Some(t) => {
+                    self.tt.open_side(t);
+                    self.show_tracks_tab();
+                }
+                None => self.tt.open_at(&l),
+            }
         }
         // OPENMAPPER_GUIDE: Getting started open
         if std::env::var_os("OPENMAPPER_GUIDE").is_some() {
@@ -1877,12 +1884,13 @@ impl App {
             }
             Action::ClassicLoad { spline, directory } => self.classic_load(spline, directory),
             Action::ClassicExport => self.classic_export(),
-            Action::ClassicTrip(name) => self.tt.open_trip(&name),
+            Action::ClassicTrip(name) => {
+                self.tt.open_side(&name);
+                self.show_tracks_tab();
+            }
             Action::ClassicNewTrip(by_paths) => {
-                self.tt.open_new(by_paths);
-                if by_paths {
-                    self.ed.show_lanes = true;
-                }
+                self.tt.new_side(by_paths);
+                self.show_tracks_tab();
             }
             Action::ClassicSignalRoute(i) => match i {
                 Some(i) => self.signals.open_route(i),

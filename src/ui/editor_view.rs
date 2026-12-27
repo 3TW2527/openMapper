@@ -15,12 +15,13 @@ pub struct EditorUi<'a> {
     pub texture_files: &'a [String],
     pub prefs: &'a Prefs,
     pub status: Status,
+    pub tt: &'a mut crate::ui_timetable::TimetableUi,
 }
 
 /// The editor's interface; returns the 3D view's rectangle and whether the mouse is over
 /// it (and not over a window on top of it).
 pub fn editor(root: &mut egui::Ui, st: &mut UiState, u: EditorUi, actions: &mut Vec<Action>) -> (egui::Rect, bool) {
-    let EditorUi { ed, lib, thumbs, wanted, swatches, wanted_swatches, can_undo, can_redo, game_found, texture_files, prefs, status } = u;
+    let EditorUi { ed, lib, thumbs, wanted, swatches, wanted_swatches, can_undo, can_redo, game_found, texture_files, prefs, status, tt } = u;
     menu_bar(root, st, ed, can_undo, can_redo, game_found, prefs, actions);
     toolbar(root, st, ed, can_undo, can_redo, game_found, actions);
     // (the panels below fill in the help; the status bar shows last frame's)
@@ -36,7 +37,7 @@ pub fn editor(root: &mut egui::Ui, st: &mut UiState, u: EditorUi, actions: &mut 
         }
         // (OMSI classic: one panel of tabs on the right, as OMSI 2's editor has)
         egui::Panel::right("classic panel").resizable(true).default_size(351.0).size_range(300.0..=620.0).frame(panel_frame()).show(root, |ui| {
-            super::classic_panel::classic_panel(ui, st, ed, lib, swatches, wanted_swatches, actions);
+            super::classic_panel::classic_panel(ui, st, ed, lib, swatches, wanted_swatches, tt, actions);
         });
     } else {
         egui::Panel::left("tool panel").resizable(true).default_size(290.0).size_range(240.0..=480.0).frame(panel_frame()).show(root, |ui| {

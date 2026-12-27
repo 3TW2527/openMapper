@@ -45,6 +45,16 @@ struct MapStop {
     kind: crate::stops::StopKind,
 }
 
+/// Which part of a trip is shown: OMSI classic has its track beside the view and its times in
+/// the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Part {
+    #[default]
+    All,
+    Track,
+    Times,
+}
+
 /// What the window keeps between frames.
 #[derive(Default)]
 pub struct TimetableUi {
@@ -93,6 +103,28 @@ pub struct TimetableUi {
     holidays_open: bool,
     /// Clicking paths in the view puts them into the trip's way (picked by hand).
     way_edit: bool,
+    /// Where the next path clicked goes into the way.
+    way_at: Option<way::After>,
+    /// What follows an edit of the way stays, a detour too.
+    way_keep: bool,
+    /// The path chosen is scrolled into sight in the list.
+    way_reveal: bool,
+    /// The trip asked for is new: its stops are picked at once.
+    want_pick: bool,
+    /// The part of a trip the window shows.
+    part: Part,
+    /// The path under the cursor.
+    under: way::Under,
+    /// Before the last click: the way, where it was edited, and the paths that lay there.
+    others: Option<(Vec<usize>, Option<way::After>, Vec<usize>)>,
+    /// The way's length before the last edit and after it (m).
+    way_change: Option<(f64, f64)>,
+    /// The way `way_at` was chosen on (undo may bring another).
+    way_seen: Vec<usize>,
+    /// The view is to show the paths, as they are to be clicked now.
+    want_lanes: bool,
+    /// OMSI classic: a trip's stops and track are open in the panel on the right.
+    side: bool,
     /// Clicking paths in the view makes them waypoints of the way on from this stop (its place
     /// in the trip).
     via_edit: Option<usize>,
@@ -188,11 +220,32 @@ impl TimetableUi {
         self.want_trip = Some(trip.to_string());
     }
 
-    /// Open the window on a new trip, a click in the view adding to it: a path to its track
+    /// OMSI classic: open a trip's stops and track in the panel on the right.
+    pub fn open_side(&mut self, trip: &str) {
+        self.side = true;
+        self.want_trip = Some(trip.to_string());
+    }
+
+    /// OMSI classic: a new trip there, a click in the view adding to it: a path to its track
     /// (`by_paths`), or a stop.
-    pub fn open_new(&mut self, by_paths: bool) {
-        self.open = true;
+    pub fn new_side(&mut self, by_paths: bool) {
+        self.side = true;
         self.want_new = Some(by_paths);
+    }
+
+    /// A trip's stops and track are shown in the panel on the right.
+    fn beside(&self, ed: &Editor) -> bool {
+        self.side && ed.classic.on && ed.classic.tab == crate::classic::Tab::TracksTrips
+    }
+
+    /// Nothing is picked in the view any more.
+    fn stop_picking(&mut self) {
+        self.picking = false;
+        self.via_edit = None;
+        self.under = Default::default();
+        if self.way_edit {
+            self.edit_paths(false);
+        }
     }
 
     /// Open the window on a line (`OPENMAPPER_TIMETABLE`, for checks; empty: the first).
@@ -385,7 +438,7 @@ impl TimetableUi {
     /// The trip being edited, drawn in the view: its route and its stops (the first one
     /// green, the last one red).
     pub fn overlay(&self, ed: &Editor, cam: &crate::camera::Camera, x: &mut FrameExtras) {
-        if !self.open {
+        if !self.open && !self.beside(ed) {
             return;
         }
         let (Some(doc), Some(net)) = (&ed.doc, &self.net) else { return };
@@ -425,6 +478,9 @@ impl TimetableUi {
                 crate::editor::disc(&mut x.overlay, cam, s.pos + DVec3::Z * 0.3, w * 5.0, c);
             }
         }
+        if self.way_edit || self.via_edit.is_some() {
+            self.overlay_paths(doc, net, cam, w, x);
+        }
         // the stops that can be picked
         if self.picking {
             for s in &self.stops {
@@ -441,13 +497,15 @@ impl TimetableUi {
         if self.map.as_ref() != Some(&dir) {
             // another map: start afresh
             let (open, want_line, want_trip, want_new, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.want_trip.take(), self.want_new.take(), self.tours_tab, self.holidays_open);
-            *self = TimetableUi { open, want_line, want_trip, want_new, tours_tab, holidays_open, see_times: self.see_times, ask_now: self.ask_now, map: Some(dir), ..TimetableUi::new() };
+            *self = TimetableUi { side: self.side && (want_trip.is_some() || want_new.is_some()), open, want_line, want_trip, want_new, tours_tab, holidays_open, see_times: self.see_times, ask_now: self.ask_now, map: Some(dir), ..TimetableUi::new() };
         }
-        if !self.open {
-            self.picking = false;
-            self.way_edit = false;
-            self.via_edit = None;
+        let side = self.beside(ed);
+        // (OMSI classic: the window is for the timetable, stops and paths are picked beside it)
+        if !side && (!self.open || ed.classic.on) {
+            self.stop_picking();
             ed.pick_mode = false;
+        }
+        if !self.open && !side {
             return;
         }
         self.roots = roots.map(|r| vec![r.content.clone(), r.omsi.clone()]);
@@ -470,6 +528,7 @@ impl TimetableUi {
             self.tours_tab = false;
             self.all_trips = self.line.is_none();
             self.select_trip(Some(t));
+            self.picking = std::mem::take(&mut self.want_pick);
         }
         // (what it was before this frame's edits, for undo)
         let before = doc.timetable.clone();
@@ -484,13 +543,15 @@ impl TimetableUi {
             self.show_all_trips(&doc.timetable);
             self.trip_filter.clear();
             self.select_trip(Some(name));
-            (self.way_edit, self.picking) = (by_paths, !by_paths);
+            self.edit_paths(by_paths);
+            self.picking = !by_paths;
         }
         self.pick_from_view(ed);
         let mut open = self.open;
         // (OMSI classic: at the side, the roads and stops to click in sight beside it)
         let classic = ed.classic.on;
         let (id, pos, size) = if classic { ("timetable window classic", [8.0, 74.0], [560.0, 640.0]) } else { ("timetable window", [310.0, 70.0], [760.0, 760.0]) };
+        let was_open = open;
         egui::Window::new(icons::labelled(Icon::Bus, tr("Lines and timetable", "Линии и расписание")))
             .id(egui::Id::new(id))
             .open(&mut open)
@@ -499,11 +560,10 @@ impl TimetableUi {
             .min_width(if classic { 480.0 } else { 560.0 })
             .resizable(true)
             .show(ctx, |ui| self.contents(ui, ed, actions));
-        self.open = open;
-        if !open {
-            self.picking = false;
-            self.way_edit = false;
-            self.via_edit = None;
+        // (it may have been opened or closed from inside too)
+        self.open &= open;
+        if was_open && !self.open && !side {
+            self.stop_picking();
             ed.pick_mode = false;
         }
         if let Some(doc) = ed.doc.as_mut() {
@@ -517,6 +577,48 @@ impl TimetableUi {
             ed.history.push_snapshot(tr("Edit timetable", "Правка расписания"), crate::history::Snapshot { timetable: timetable.then_some(before), traffic, ..Default::default() });
         }
         self.update_shown(ed);
+        self.hover_path(ed);
+        self.path_tip(ctx, ed);
+    }
+
+    /// OMSI classic: the stops and the track of the trip chosen, in the panel on the right.
+    /// False: none is, the panel shows its lists.
+    pub fn panel(&mut self, ui: &mut egui::Ui, ed: &mut Editor, actions: &mut Vec<Action>) -> bool {
+        if !self.side {
+            return false;
+        }
+        // (one asked for this frame is chosen when the window's part of the frame comes)
+        if self.want_trip.is_some() || self.want_new.is_some() {
+            return true;
+        }
+        let Some(trip) = self.trip.clone().filter(|t| ed.doc.as_ref().is_some_and(|d| d.timetable.trip(t).is_some())) else {
+            self.side = false;
+            return false;
+        };
+        let (mut back, mut times) = (false, false);
+        ui.horizontal_wrapped(|ui| {
+            back = ui.button(icons::labelled(Icon::Undo, tr("All trips and tracks", "Все рейсы и пути"))).clicked();
+            times = ui.button(icons::labelled(Icon::Schedule, tr("Times and tours…", "Время и выходы…"))).on_hover_text(tr("The timetable's window, on this trip", "Окно расписания на этом рейсе")).clicked();
+        });
+        if back {
+            self.side = false;
+            self.stop_picking();
+            ed.pick_mode = false;
+            return false;
+        }
+        if times {
+            self.open_trip(&trip);
+        }
+        ui.separator();
+        let Some(doc) = ed.doc.as_mut() else { return false };
+        // (its edits are a step of their own to undo, as the window's are)
+        let (before, ways) = (doc.timetable.clone(), self.ways.clone());
+        self.trip_panel(ui, doc, &trip, Part::Track, &mut ed.toasts, actions);
+        self.hold_edits(doc, &before, ways);
+        if !before.same_content(&doc.timetable) {
+            ed.history.push_snapshot(tr("Edit timetable", "Правка расписания"), crate::history::Snapshot { timetable: Some(before), ..Default::default() });
+        }
+        true
     }
 
     /// While picking, a click on the map (the editor's pick mode: nothing is selected or
@@ -533,6 +635,9 @@ impl TimetableUi {
         if self.ask.is_some() {
             ed.picked = None;
             return;
+        }
+        if std::mem::take(&mut self.want_lanes) {
+            ed.show_lanes = true;
         }
         if ed.tool != Tool::Select {
             ed.set_tool(Tool::Select);
@@ -605,6 +710,7 @@ impl TimetableUi {
     }
 
     fn contents(&mut self, ui: &mut egui::Ui, ed: &mut Editor, actions: &mut Vec<Action>) {
+        self.part = if ed.classic.on { Part::Times } else { Part::All };
         let Some(doc) = ed.doc.as_mut() else { return };
         if self.net.is_none() {
             ui.label(RichText::new(tr("The roads can't be read without the OMSI 2 folder.", "Без папки OMSI 2 дороги не прочитать.")).color(pal().warn));
@@ -675,7 +781,7 @@ impl TimetableUi {
         self.trip = name;
         self.for_all = None;
         self.picking = false;
-        self.way_edit = false;
+        self.edit_paths(false);
         self.via_edit = None;
         self.profile = 0;
     }
@@ -762,6 +868,11 @@ impl TimetableUi {
         ui.horizontal(|ui| {
             if ui.button(icons::labelled(Icon::Add, tr("New trip", "Новый рейс"))).clicked() {
                 let name = doc.timetable.add_trip(&line, &format!("{line}_{}", trips.len() + 1), Vec::new());
+                if self.part == Part::Times {
+                    // (its stops are picked in the panel beside the view)
+                    self.want_pick = true;
+                    actions.push(Action::ClassicTrip(name.clone()));
+                }
                 self.select_trip(Some(name));
                 self.picking = true;
             }
@@ -784,7 +895,7 @@ impl TimetableUi {
                 ui.add_space(4.0);
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    self.trip_panel(ui, doc, &line, &t, toasts, actions);
+                    self.trip_panel(ui, doc, &t, self.part, toasts, actions);
                 });
             } else {
                 self.trip = None;
@@ -793,7 +904,7 @@ impl TimetableUi {
 
     }
 
-    fn trip_panel(&mut self, ui: &mut egui::Ui, doc: &mut Document, line: &str, trip: &str, toasts: &mut Vec<crate::editor::Toast>, actions: &mut Vec<Action>) {
+    fn trip_panel(&mut self, ui: &mut egui::Ui, doc: &mut Document, trip: &str, part: Part, toasts: &mut Vec<crate::editor::Toast>, actions: &mut Vec<Action>) {
         let tt = &mut doc.timetable;
         ui.horizontal(|ui| {
             ui.label(tr("Trip", "Рейс"));
@@ -822,7 +933,7 @@ impl TimetableUi {
         });
         let Some(name) = self.trip.clone() else { return };
         let Some(t) = tt.trip(&name).cloned() else { return };
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Destination sign", "Табличка"));
             let mut term = t.terminus.clone();
             if ui.add(egui::TextEdit::singleline(&mut term).desired_width(160.0)).changed() {
@@ -844,7 +955,21 @@ impl TimetableUi {
             ui.label(RichText::new(tr("The stops in this trip's file can't be made out: they are kept as they are.", "Остановки в файле этого рейса не разобрать: они остаются как есть.")).color(pal().text_dim));
             return;
         }
-        let _ = line;
+        if part != Part::Times {
+            self.track_part(ui, doc, &name, actions);
+        } else if ui.button(icons::labelled(Icon::Route, tr("Stops and track (panel on the right)", "Остановки и путь (панель справа)"))).on_hover_text(tr("The stops the trip calls at and the paths it drives", "Остановки рейса и пути, по которым он едет")).clicked() {
+            actions.push(Action::ClassicTrip(name.clone()));
+        }
+        if part != Part::Track {
+            self.times_part(ui, doc, &name);
+        }
+    }
+
+    /// A trip's stops and its way.
+    fn track_part(&mut self, ui: &mut egui::Ui, doc: &mut Document, name: &str, actions: &mut Vec<Action>) {
+        let name = name.to_string();
+        let tt = &mut doc.timetable;
+        let Some(t) = tt.trip(&name).cloned() else { return };
         // what it drives on: as set here, else as its way was found
         let found = self.shown.as_ref().filter(|x| x.0 == name).and_then(|x| x.3.ways);
         let ways = self.ways.get(&lower(&name)).copied().or(found).unwrap_or(Ways::Road);
@@ -893,7 +1018,9 @@ impl TimetableUi {
                         fly = Some(id);
                     } else if !hand && i + 1 < n && small_button(ui, Icon::Junction, tr("Waypoint: the way on from this stop must take a path you click", "Промежуточная точка: путь от этой остановки пройдёт по указанному вами пути")) {
                         self.via_edit = if self.via_edit == Some(i) { None } else { Some(i) };
-                        (self.picking, self.way_edit) = (false, false);
+                        self.picking = false;
+                        self.edit_paths(false);
+                        self.want_lanes = true;
                     }
                 });
             });
@@ -915,10 +1042,13 @@ impl TimetableUi {
         if n == 0 {
             ui.label(RichText::new(tr("No stops yet: Pick stops on the map, or Add stop… below.", "Остановок пока нет: «Выбрать на карте» или «Добавить…» ниже.")).color(pal().text_dim));
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = if self.picking { tr("Done picking", "Готово") } else { tr("Pick stops on the map", "Выбрать на карте") };
             if ui.add(egui::Button::selectable(self.picking, icons::labelled(Icon::Select, label))).on_hover_text(tr("Click the stops in the view one after the other, in the order the bus calls at them", "Кликайте остановки в окне карты одну за другой, в том порядке, в каком их проезжает автобус")).clicked() {
                 self.picking = !self.picking;
+                if self.way_edit {
+                    self.edit_paths(false);
+                }
             }
             let mut add = None;
             egui::ComboBox::from_id_salt("tt add stop").selected_text(tr("Add stop…", "Добавить…")).width(150.0).height(320.0).show_ui(ui, |ui| {
@@ -1014,8 +1144,14 @@ impl TimetableUi {
 
         // the way, picked by hand or found
         self.way_section(ui, doc, &name, actions);
+    }
 
-        // the times and how the stops are served
+    /// A trip's times, and how its stops are served.
+    fn times_part(&mut self, ui: &mut egui::Ui, doc: &mut Document, name: &str) {
+        let name = name.to_string();
+        let Some(stations) = doc.timetable.trip(&name).map(|t| t.stations.clone()) else { return };
+        let shown = self.shown.as_ref().filter(|(n, s, _, _)| n == &name && s == &stations).map(|x| x.3.clone());
+        let shown = shown.as_ref();
         let legs: Vec<f64> = match shown.filter(|r| r.ok() && r.legs.len() + 1 == stations.len()) {
             Some(r) => r.legs.clone(),
             None => stations.windows(2).map(|w| doc.timetable.links.iter().find(|l| l.from_id == w[0] && l.to_id == w[1]).map(|l| l.length).unwrap_or(0.0)).collect(),

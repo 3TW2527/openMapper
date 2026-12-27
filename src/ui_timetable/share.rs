@@ -222,6 +222,7 @@ mod tests {
 
     #[test]
     fn an_edit_of_a_shared_track_waits_for_the_answer() {
+        let _map = crate::doc::one_map();
         let (mut ui, mut ed, a) = shared("tt-share-wait");
         let doc = ed.doc.as_mut().unwrap();
         edit(&mut ui, doc);
@@ -251,6 +252,7 @@ mod tests {
 
     #[test]
     fn an_edit_for_all_is_asked_once_for_the_trip_shown() {
+        let _map = crate::doc::one_map();
         let (mut ui, mut ed, a) = shared("tt-share-all");
         let doc = ed.doc.as_mut().unwrap();
         edit(&mut ui, doc);
@@ -263,5 +265,42 @@ mod tests {
         // shown anew it is asked again, and paths picked by hand wait as well
         ui.select_trip(Some("B".into()));
         assert!(ui.hold_way(&doc.timetable, "B", &[]));
+    }
+
+    #[test]
+    fn a_click_chooses_a_path_and_the_next_edits_after_it() {
+        use super::super::way::After;
+        let _map = crate::doc::one_map();
+        let (mut ui, mut ed, _) = shared("tt-edit-after");
+        let doc = ed.doc.as_mut().unwrap();
+        edit(&mut ui, doc);
+        let ask = ui.ask.take().unwrap();
+        ui.answer(doc, ask, Some("B own"));
+        ui.ask = None;
+        ui.reroute(doc);
+        let lane = |ui: &TimetableUi, id: i64| ui.net.as_ref().unwrap().lanes.iter().position(|l| l.key.id == id).unwrap();
+        let ids = |ui: &TimetableUi, ed: &Editor| -> Vec<i64> { super::super::way::saved_lanes(ui.net.as_ref().unwrap(), ed.doc.as_ref().unwrap(), "B").unwrap().iter().map(|&l| ui.net.as_ref().unwrap().lanes[l].key.id).collect() };
+        let six: Vec<usize> = (1..=6).map(|i| lane(&ui, i)).collect();
+        ui.set_way(ed.doc.as_mut().unwrap(), "B", &six);
+        assert!(ui.ask.is_none());
+        ui.edit_paths(true);
+        ui.way_keep = true;
+        let mut click = |ui: &mut TimetableUi, ed: &mut Editor, x: f64, y: f64| {
+            ui.update_shown(ed);
+            let p = DVec3::new(x, y, 0.0);
+            (ed.picked, ed.aim) = (Some((None, Some(p))), Some((p + DVec3::Z * 50.0, -DVec3::Z)));
+            ui.click_path(ed);
+        };
+        // off the way with none of its paths chosen: nothing changes
+        click(&mut ui, &mut ed, 300.0, 40.0);
+        assert_eq!((ids(&ui, &ed), ui.way_at), (vec![1, 2, 3, 4, 5, 6], None));
+        click(&mut ui, &mut ed, 150.0, 1.0);
+        assert_eq!((ids(&ui, &ed), ui.way_at), (vec![1, 2, 3, 4, 5, 6], Some(After::Path(1))));
+        click(&mut ui, &mut ed, 300.0, 40.0);
+        assert_eq!(ids(&ui, &ed), [1, 2, 11, 12, 13, 5, 6]);
+        assert_eq!(ui.way_at, Some(After::Path(3)), "goes on after the path clicked");
+        // nothing there
+        click(&mut ui, &mut ed, 300.0, 90.0);
+        assert_eq!(ids(&ui, &ed), [1, 2, 11, 12, 13, 5, 6]);
     }
 }
