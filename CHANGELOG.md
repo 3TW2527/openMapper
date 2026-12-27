@@ -12,10 +12,12 @@ version from this file.
   says what it is made of, and is taken over for the trip or for every stop. The bus's top speed,
   the time at a stop and what other traffic costs can be set.
 
-- **A trip's way is edited after a path you choose**: click a path of the way, then the lane the bus
-  is to take next. What comes before stays, the way goes back to the old one after it, and a detour
-  up to the next stop is left out (or kept, as you like). The view shows beforehand what is added
-  and what is left out.
+- **A trip's route is changed on the map with three buttons**: Waypoint (click any lane, the bus goes
+  over it, wherever in the route it lies), Remove paths (one click each, a stretch with Shift, and
+  Join up for the gap), and Edit after a path (choose a path, then click on lane by lane). They work
+  for every trip, its paths picked by hand or not. The view shows beforehand what is added and left
+  out, the cursor how much longer or shorter the route gets. A detour up to the next stop is left
+  out, or kept, as you like.
 
 ### Changed
 - **Clicks take the exact lane**: the path under the cursor is drawn in the view with its number, also

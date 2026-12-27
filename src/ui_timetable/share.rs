@@ -302,5 +302,33 @@ mod tests {
         // nothing there
         click(&mut ui, &mut ed, 300.0, 90.0);
         assert_eq!(ids(&ui, &ed), [1, 2, 11, 12, 13, 5, 6]);
+        // a waypoint: one click, no path chosen first
+        use super::super::way::Mode;
+        ui.set_way(ed.doc.as_mut().unwrap(), "B", &six);
+        ui.edit_paths_by(Mode::Via);
+        click(&mut ui, &mut ed, 300.0, 40.0);
+        assert!(ids(&ui, &ed).contains(&12), "{:?}", ids(&ui, &ed));
+        assert_eq!((ids(&ui, &ed)[..2].to_vec(), ids(&ui, &ed).last().copied()), (vec![1, 2], Some(6)));
+        // one on the way already changes nothing, nor one with no path there
+        let was = ids(&ui, &ed);
+        click(&mut ui, &mut ed, 150.0, 1.0);
+        click(&mut ui, &mut ed, 300.0, 90.0);
+        assert_eq!(ids(&ui, &ed), was);
+        // taken out: one path, then with Shift all up to another; one off the way changes nothing
+        ui.set_way(ed.doc.as_mut().unwrap(), "B", &six);
+        ui.edit_paths_by(Mode::Remove);
+        click(&mut ui, &mut ed, 300.0, 40.0);
+        assert_eq!(ids(&ui, &ed), [1, 2, 3, 4, 5, 6]);
+        click(&mut ui, &mut ed, 150.0, 1.0);
+        assert_eq!(ids(&ui, &ed), [1, 3, 4, 5, 6]);
+        ed.shift_held = true;
+        click(&mut ui, &mut ed, 350.0, 1.0);
+        assert_eq!(ids(&ui, &ed), [1, 5, 6]);
+        ed.shift_held = false;
+        click(&mut ui, &mut ed, 550.0, 1.0);
+        assert_eq!(ids(&ui, &ed), [1, 5]);
+        ed.shift_held = true;
+        click(&mut ui, &mut ed, 50.0, 1.0);
+        assert!(ids(&ui, &ed).is_empty());
     }
 }

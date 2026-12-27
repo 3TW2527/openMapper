@@ -170,11 +170,7 @@ pub fn along(net: &Network, lanes: &[usize], positions: &[Option<DVec3>], left_h
     r.stops = found.into_iter().flatten().collect();
     for w in r.stops.windows(2) {
         let ((a, sa), (b, sb)) = (w[0], w[1]);
-        let mut len = sb.along - sa.along;
-        for &l in &lanes[a..b] {
-            len += net.lanes[l].length();
-        }
-        r.legs.push(len.max(0.0));
+        r.legs.push(metres(net, &lanes[a..=b], sa.along, sb.along));
     }
     for (k, w) in r.stops.windows(2).enumerate() {
         if lanes[w[0].0..=w[1].0].iter().any(|l| net.lanes[*l].against) {
@@ -476,6 +472,59 @@ pub fn go_on(net: &Network, lanes: &[usize], at: usize, l: usize, until: Option<
         }
     }
     done(out, path_from(&back, l, lanes[soon]).unwrap_or_default(), soon)
+}
+
+/// The way led over lane `l` (a path clicked), where in it worked out here: the place that changes
+/// the least of it, no stop (`stops`: their places in the way) left out. What follows is as with
+/// [`go_on`]; past either end the way is led on to `l`. None: no road leads from the way to it.
+pub fn over(net: &Network, lanes: &[usize], l: usize, stops: &[usize], keep: bool) -> Option<Edited> {
+    let Some(&last) = lanes.last() else { return Some(Edited { lanes: vec![l], at: 0 }) };
+    let (from_l, to_l) = (search_from(net, l), search_to(net, l));
+    let len = net.lanes[l].length();
+    let next_stop = |i: usize| stops.iter().copied().filter(|s| *s > i).min();
+    let mut left_out = vec![0.0; lanes.len() + 1];
+    for (k, x) in lanes.iter().enumerate() {
+        left_out[k + 1] = left_out[k] + net.lanes[*x].length();
+    }
+    // (metres new and metres left out, after which lane; the later one of two alike)
+    let mut best: Option<(f64, usize)> = None;
+    let mut offer = |score: f64, i: usize| {
+        if best.is_none_or(|b| score <= b.0) {
+            best = Some((score, i));
+        }
+    };
+    for (i, x) in lanes.iter().enumerate() {
+        let Some(&(ci, _)) = to_l.get(x) else { continue };
+        // (a bus that leaves this lane at its start does not call at the stop on it)
+        if stops.contains(&i) && beside(net, *x, l) {
+            continue;
+        }
+        for j in i + 1..=next_stop(i).unwrap_or(lanes.len() - 1) {
+            if let Some(&(cj, _)) = from_l.get(&lanes[j]) {
+                offer(ci + len + cj + left_out[j] - left_out[i + 1], i);
+            }
+        }
+    }
+    if let Some(&(c, _)) = to_l.get(&last) {
+        offer(c + len, lanes.len() - 1);
+    }
+    let start = from_l.get(&lanes[0]).map(|c| c.0 + len);
+    if let Some(s) = start.filter(|s| best.is_none_or(|b| *s < b.0)) {
+        let _ = s;
+        return Some(begin_at(net, lanes, l));
+    }
+    let (_, i) = best?;
+    Some(go_on(net, lanes, i, l, next_stop(i), keep))
+}
+
+/// The gap after lane number `k` of the way filled with the shortest way across (None: no road
+/// leads there).
+pub fn join(net: &Network, lanes: &[usize], k: usize) -> Option<Vec<usize>> {
+    let (&a, &b) = (lanes.get(k)?, lanes.get(k + 1)?);
+    let mut out = lanes[..=k].to_vec();
+    out.extend(path_from(&search_from(net, a), a, b)?);
+    out.extend_from_slice(&lanes[k + 1..]);
+    Some(out)
 }
 
 /// The way begun at lane `l` (a path clicked), the lanes from it to the old start filled in.

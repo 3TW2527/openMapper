@@ -991,6 +991,53 @@ fn an_edit_goes_on_after_the_path_chosen() {
 }
 
 #[test]
+fn a_waypoint_needs_one_click_wherever_it_lies() {
+    let (net, l) = two_lanes();
+    let old: Vec<usize> = (1..=5).map(|i| l(i, 0)).collect();
+    let whole = |v: &[usize]| way::gaps(&net, v).is_empty();
+    // the lane beside: what lies before it stays, and the way ends where it did
+    let e = way::over(&net, &old, l(3, 1), &[0, 4], false).unwrap();
+    assert!(e.lanes[..2] == old[..2] && e.lanes[e.at] == l(3, 1) && e.lanes.last() == old.last() && whole(&e.lanes), "{:?}", e.lanes);
+    // past the end, and before the start
+    let e = way::over(&net, &old[..2], l(5, 0), &[], false).unwrap();
+    assert_eq!(e.lanes, old);
+    let e = way::over(&net, &old[2..], l(1, 0), &[], false).unwrap();
+    assert_eq!(e.lanes, old);
+    // the first of a way, and a path no road leads to
+    assert_eq!(way::over(&net, &[], l(2, 0), &[], false).unwrap().lanes, [l(2, 0)]);
+    // a detour goes when a lane past it is clicked, or stays when asked for
+    let round = vec![l(1, 0), l(2, 0), l(3, 0), l(20, 0), l(5, 0)];
+    let e = way::over(&net, &round, l(3, 1), &[0, 4], false).unwrap();
+    assert!(!e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
+    let e = way::over(&net, &round, l(3, 1), &[0, 4], true).unwrap();
+    assert!(e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
+    // a stop on the detour is not left out with it
+    let e = way::over(&net, &round, l(3, 1), &[0, 3, 4], false).unwrap();
+    assert!(e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
+}
+
+#[test]
+fn a_lane_change_is_not_counted_twice() {
+    let (net, l) = two_lanes();
+    let at = |x: usize| Some(net.lanes[x].point_at(net.lanes[x].length() * 0.5));
+    let straight: Vec<usize> = (1..=5).map(|i| l(i, 0)).collect();
+    let over = vec![l(1, 0), l(2, 0), l(2, 1), l(3, 1), l(4, 1), l(5, 1)];
+    let a = way::along(&net, &straight, &[at(l(1, 0)), at(l(5, 0))], false);
+    let b = way::along(&net, &over, &[at(l(1, 0)), at(l(5, 1))], false);
+    assert!(a.ok() && b.ok() && a.length() > 1.0);
+    assert!((a.length() - b.length()).abs() < 1.0, "{} {}", a.length(), b.length());
+}
+
+#[test]
+fn a_gap_is_joined_up() {
+    let (net, l) = two_lanes();
+    let broken = vec![l(1, 0), l(2, 0), l(5, 0)];
+    assert_eq!(way::gaps(&net, &broken).len(), 1);
+    assert_eq!(way::join(&net, &broken, 1).unwrap(), (1..=5).map(|i| l(i, 0)).collect::<Vec<_>>());
+    assert!(way::join(&net, &broken, 2).is_none() && way::join(&net, &[l(5, 0), l(1, 0)], 0).is_none());
+}
+
+#[test]
 fn another_lane_leaves_a_detour_out() {
     let (net, l) = two_lanes();
     let old = vec![l(1, 0), l(2, 0), l(3, 0), l(20, 0), l(5, 0)];

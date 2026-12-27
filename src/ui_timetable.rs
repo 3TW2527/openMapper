@@ -103,8 +103,14 @@ pub struct TimetableUi {
     holidays_open: bool,
     /// Clicking paths in the view puts them into the trip's way (picked by hand).
     way_edit: bool,
+    /// What a click on a path does.
+    way_mode: way::Mode,
+    /// Where paths were last taken out of the way (the place of the one after them).
+    way_cut: Option<usize>,
     /// Where the next path clicked goes into the way.
     way_at: Option<way::After>,
+    /// Shift is held (paths up to the one under the cursor are taken out).
+    shift: bool,
     /// What follows an edit of the way stays, a detour too.
     way_keep: bool,
     /// The path chosen is scrolled into sight in the list.
@@ -125,9 +131,6 @@ pub struct TimetableUi {
     want_lanes: bool,
     /// OMSI classic: a trip's stops and track are open in the panel on the right.
     side: bool,
-    /// Clicking paths in the view makes them waypoints of the way on from this stop (its place
-    /// in the trip).
-    via_edit: Option<usize>,
     /// Every trip of the map is listed (not a line's).
     all_trips: bool,
     trip_filter: String,
@@ -241,7 +244,6 @@ impl TimetableUi {
     /// Nothing is picked in the view any more.
     fn stop_picking(&mut self) {
         self.picking = false;
-        self.via_edit = None;
         self.under = Default::default();
         if self.way_edit {
             self.edit_paths(false);
@@ -446,11 +448,14 @@ impl TimetableUi {
         if let Some((name, stations, _, r)) = &self.shown {
             let pts = r.polyline(net);
             let lift = DVec3::Z * 0.45;
-            for s in pts.windows(2) {
+            let gaps = crate::timetable::way::gaps(net, &r.lanes);
+            // (no line across a gap: nothing is driven there)
+            let across: Vec<(DVec3, DVec3)> = gaps.iter().map(|&(k, _)| (*net.lanes[r.lanes[k]].pts.last().unwrap(), net.lanes[r.lanes[k + 1]].pts[0])).collect();
+            for s in pts.windows(2).filter(|s| !across.contains(&(s[0], s[1]))) {
                 crate::editor::line(&mut x.overlay, cam, s[0] + lift, s[1] + lift, w * 1.2, ROUTE);
             }
             // where the way breaks
-            for (k, _) in crate::timetable::way::gaps(net, &r.lanes) {
+            for (k, _) in gaps {
                 let end = *net.lanes[r.lanes[k]].pts.last().unwrap();
                 crate::editor::disc(&mut x.overlay, cam, end + DVec3::Z * 0.5, w * 7.0, [1.0, 0.25, 0.2, 0.95]);
             }
@@ -478,7 +483,7 @@ impl TimetableUi {
                 crate::editor::disc(&mut x.overlay, cam, s.pos + DVec3::Z * 0.3, w * 5.0, c);
             }
         }
-        if self.way_edit || self.via_edit.is_some() {
+        if self.way_edit {
             self.overlay_paths(doc, net, cam, w, x);
         }
         // the stops that can be picked
@@ -577,6 +582,7 @@ impl TimetableUi {
             ed.history.push_snapshot(tr("Edit timetable", "Правка расписания"), crate::history::Snapshot { timetable: timetable.then_some(before), traffic, ..Default::default() });
         }
         self.update_shown(ed);
+        self.shift = ed.shift_held;
         self.hover_path(ed);
         self.path_tip(ctx, ed);
     }
@@ -624,10 +630,7 @@ impl TimetableUi {
     /// While picking, a click on the map (the editor's pick mode: nothing is selected or
     /// moved) adds the stop under the cursor, or the one nearest it, to the trip.
     fn pick_from_view(&mut self, ed: &mut Editor) {
-        if self.picking || self.way_edit {
-            self.via_edit = None;
-        }
-        ed.pick_mode = self.picking || self.way_edit || self.via_edit.is_some();
+        ed.pick_mode = self.picking || self.way_edit;
         if !ed.pick_mode {
             ed.picked = None;
             return;
@@ -644,10 +647,6 @@ impl TimetableUi {
         }
         if self.way_edit {
             self.click_path(ed);
-            return;
-        }
-        if let Some(i) = self.via_edit {
-            self.click_via(ed, i);
             return;
         }
         let Some((hit, at)) = ed.picked.take() else { return };
@@ -782,7 +781,6 @@ impl TimetableUi {
         self.for_all = None;
         self.picking = false;
         self.edit_paths(false);
-        self.via_edit = None;
         self.profile = 0;
     }
 
@@ -1016,11 +1014,6 @@ impl TimetableUi {
                         changed = true;
                     } else if known && small_button(ui, Icon::Focus, tr("Show on the map", "Показать на карте")) {
                         fly = Some(id);
-                    } else if !hand && i + 1 < n && small_button(ui, Icon::Junction, tr("Waypoint: the way on from this stop must take a path you click", "Промежуточная точка: путь от этой остановки пройдёт по указанному вами пути")) {
-                        self.via_edit = if self.via_edit == Some(i) { None } else { Some(i) };
-                        self.picking = false;
-                        self.edit_paths(false);
-                        self.want_lanes = true;
                     }
                 });
             });
@@ -1035,9 +1028,6 @@ impl TimetableUi {
             if let Some(s) = self.stops.iter().find(|s| s.id == id) {
                 actions.push(Action::LookAt(s.pos.truncate()));
             }
-        }
-        if n >= 2 && !hand {
-            ui.add(egui::Label::new(coloured(icons::labelled(Icon::Junction, tr("beside a stop makes a waypoint: the way on from it must take the path you click.", "рядом с остановкой создаёт промежуточную точку: путь от неё пройдёт по указанному пути.")), pal().text_dim)).wrap());
         }
         if n == 0 {
             ui.label(RichText::new(tr("No stops yet: Pick stops on the map, or Add stop… below.", "Остановок пока нет: «Выбрать на карте» или «Добавить…» ниже.")).color(pal().text_dim));

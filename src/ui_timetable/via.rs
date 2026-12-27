@@ -1,33 +1,39 @@
-//! A trip's waypoints in the Lines window: paths clicked in the view that the way between two
-//! stops must take, the rest of it still found by itself.
+//! The waypoints of a trip whose way is found by itself: paths clicked in the view that the way
+//! between two stops must take. (A way picked by hand is led over the path at once, see
+//! [`super::way`].)
 
 use super::*;
 use crate::timetable::via::Via;
 
 impl TimetableUi {
-    /// A click in the view while waypoints are picked: the path under it is one of the way on
-    /// from stop `i`, or no longer.
-    pub(super) fn click_via(&mut self, ed: &mut Editor, i: usize) {
-        ed.show_lanes = true;
-        if ed.picked.take().is_none() {
-            return;
-        }
-        let Some(name) = self.trip.clone() else { return };
-        let there = self.lanes_here(ed, &name);
-        let (Some(net), Some(doc)) = (&self.net, ed.doc.as_mut()) else { return };
-        let Some(&l) = there.first() else {
-            ed.toasts.push(crate::editor::Toast { text: tr("No path there: click a lane of a road (View > AI lanes shows them)", "Здесь нет пути: кликните по полосе дороги (Вид > Полосы ИИ показывает их)").into(), at: std::time::Instant::now(), error: true });
-            return;
-        };
-        let Some(&stop) = doc.timetable.trip(&name).and_then(|t| t.stations.get(i)) else { return };
+    /// The trip's way is found by itself, a waypoint steers it: it is not picked by hand, nor the
+    /// track of a trip read from its file (that one is never found anew for a click).
+    pub(super) fn steered(&self, doc: &Document, name: &str) -> bool {
+        !doc.timetable.by_hand(name) && !doc.timetable.authored(name) && self.shown.as_ref().is_some_and(|s| s.0.eq_ignore_ascii_case(name) && s.3.ok() && s.3.stops.len() >= 2)
+    }
+
+    /// The path `l` made a waypoint of a way found by itself, between the stops where it is the
+    /// least way round, or no longer one. False: no road leads to it.
+    pub(super) fn toggle_via(&mut self, doc: &mut Document, name: &str, l: usize) -> bool {
+        let (Some(net), Some((_, _, _, r))) = (&self.net, &self.shown) else { return false };
         let path = net.lanes[l].key;
-        let mut v = doc.timetable.vias(&name);
+        let mut v = doc.timetable.vias(name);
         let n = v.len();
-        v.retain(|x| !(x.after == i && x.path == path));
+        v.retain(|x| x.path != path);
         if v.len() == n {
-            v.push(Via { after: i, stop, path });
+            let stops: Vec<usize> = r.stops.iter().map(|s| s.0).collect();
+            let Some(e) = crate::timetable::way::over(net, &r.lanes, l, &stops, true) else { return false };
+            // (the lanes before the path clicked are the way's own, or lead from it)
+            let from = e.lanes[..e.at].iter().rev().find_map(|x| r.lanes.iter().position(|y| y == x)).unwrap_or(0);
+            let after = stops.iter().filter(|s| **s <= from).count().clamp(1, stops.len() - 1) - 1;
+            let Some(&stop) = doc.timetable.trip(name).and_then(|t| t.stations.get(after)) else { return false };
+            // (in driving order among those after the same stop)
+            let place = |p: &crate::timetable::network::PathKey| net.by_key.get(p).and_then(|l| r.lanes.iter().position(|x| l.contains(x)));
+            let k = v.iter().position(|x| x.after > after || (x.after == after && place(&x.path).is_some_and(|k| k > from))).unwrap_or(v.len());
+            v.insert(k, Via { after, stop, path });
         }
-        doc.timetable.set_vias(&name, v);
+        doc.timetable.set_vias(name, v);
+        true
     }
 
     /// The waypoints after stop `i`, below its row.
@@ -57,15 +63,6 @@ impl TimetableUi {
             let mut v = all;
             v.remove(k);
             tt.set_vias(trip, v);
-        }
-        if self.via_edit == Some(i) {
-            ui.horizontal(|ui| {
-                ui.add_space(26.0);
-                if ui.add(egui::Button::selectable(true, tr("Done", "Готово"))).clicked() {
-                    self.via_edit = None;
-                }
-                ui.add(egui::Label::new(RichText::new(tr("Click the path the way must take; several in driving order. Click one again to take it out.", "Щёлкните путь, по которому нужно проехать; несколько: по порядку движения. Повторный щелчок убирает.")).small().color(pal().accent)).wrap());
-            });
         }
     }
 }

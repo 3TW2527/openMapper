@@ -14,6 +14,18 @@ const UNDER: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 const NEW: [f32; 4] = [0.35, 0.95, 0.4, 0.95];
 const GONE: [f32; 4] = [1.0, 0.25, 0.2, 0.9];
 
+/// What a click on a path does to the way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Mode {
+    /// The way goes over it, wherever it lies.
+    Via,
+    /// It is taken out.
+    Remove,
+    /// A path of the way is chosen, the next click leads on from there.
+    #[default]
+    After,
+}
+
 /// Where the next path clicked goes into the way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum After {
@@ -30,6 +42,8 @@ pub(super) struct Under {
     pub lanes: Vec<usize>,
     /// The way as it would be, for (path, the way it is made from, where, keeping the rest).
     preview: Option<((usize, Vec<usize>, Option<After>, bool), way::Edited)>,
+    /// No road leads from the way to it (asked for this path and way).
+    apart: Option<(usize, Vec<usize>, bool)>,
 }
 
 /// The lanes of the trip's saved track (None: it has none, or a path of it is not on the map).
@@ -101,27 +115,29 @@ impl TimetableUi {
     /// Once a frame while paths are clicked: the one under the cursor, and the way a click on it
     /// would make.
     pub(super) fn hover_path(&mut self, ed: &Editor) {
-        let on = (self.way_edit || self.via_edit.is_some()) && ed.cursor_in_view && self.ask.is_none();
+        let on = self.way_edit && ed.cursor_in_view && self.ask.is_none();
         let (Some(name), Some(doc), true) = (self.trip.clone(), ed.doc.as_ref(), on) else {
             self.under = Under::default();
             return;
         };
         self.under.lanes = self.lanes_here(ed, &name);
         let first = self.under.lanes.first().copied();
-        let (Some(l), true) = (first, self.way_edit) else {
+        let Some(l) = first else {
             self.under.preview = None;
             return;
         };
         let lanes = self.way_lanes(doc, &name);
-        if lanes.contains(&l) {
+        if lanes.contains(&l) || self.way_mode == Mode::Remove || (self.way_mode == Mode::Via && self.steered(doc, &name)) {
             self.under.preview = None;
             return;
         }
         let key = (l, lanes, self.way_at, self.way_keep);
-        if self.under.preview.as_ref().is_some_and(|p| p.0 == key) {
+        if self.under.preview.as_ref().is_some_and(|p| p.0 == key) || self.under.apart.as_ref().is_some_and(|a| a.0 == l && a.1 == key.1 && a.2 == key.3) {
             return;
         }
-        self.under.preview = self.edited(&key.1, l).map(|e| (key, e));
+        let e = self.edited(&key.1, l);
+        self.under.apart = (e.is_none() && self.way_mode == Mode::Via).then(|| (l, key.1.clone(), key.3));
+        self.under.preview = e.map(|e| (key, e));
     }
 
     /// The way `lanes` with the path `l` clicked put in where the edits go on (None: no path of
@@ -131,19 +147,34 @@ impl TimetableUi {
         if lanes.is_empty() {
             return Some(way::Edited { lanes: vec![l], at: 0 });
         }
+        let stops: Vec<usize> = self.shown.as_ref().filter(|s| s.3.lanes == lanes).map(|s| s.3.stops.iter().map(|x| x.0).collect()).unwrap_or_default();
+        if self.way_mode == Mode::Via {
+            return way::over(net, lanes, l, &stops, self.way_keep);
+        }
         match self.way_at? {
             After::Start => Some(way::begin_at(net, lanes, l)),
             After::Path(at) if at < lanes.len() => {
                 // (up to the next stop another way may take the place of the old one)
-                let next = self.shown.as_ref().filter(|s| s.3.lanes == lanes).and_then(|s| s.3.stops.iter().map(|x| x.0).find(|k| *k > at));
+                let next = stops.iter().copied().find(|k| *k > at);
                 Some(way::go_on(net, lanes, at, l, next, self.way_keep))
             }
             After::Path(_) => None,
         }
     }
 
-    /// While the paths are edited: a click on a path of the way chooses it, the edits go on after
-    /// it; a click on another path leads the way over it from there (see [`way::go_on`]).
+    /// The paths of the way a click on its number `k` takes out: that one, with Shift all from
+    /// where the last were taken out up to it.
+    fn taken_out(&self, k: usize, shift: bool) -> std::ops::RangeInclusive<usize> {
+        match self.way_cut {
+            Some(c) if shift && k >= c => c..=k,
+            Some(c) if shift => k..=c - 1,
+            _ => k..=k,
+        }
+    }
+
+    /// A click while the paths are edited, see [`Mode`]. When they are edited after one: a click
+    /// on a path of the way chooses it, one on another path leads the way over it from there
+    /// (see [`way::go_on`]).
     pub(super) fn click_path(&mut self, ed: &mut Editor) {
         if ed.picked.take().is_none() {
             return;
@@ -157,7 +188,43 @@ impl TimetableUi {
         };
         let lanes = self.way_lanes(doc, &name);
         self.others = None;
-        if let Some(k) = self.next_on_way(&lanes, l) {
+        let mut say = |text: &str| ed.toasts.push(crate::editor::Toast { text: text.into(), at: std::time::Instant::now(), error: true });
+        let on_way = self.next_on_way(&lanes, l);
+        match self.way_mode {
+            Mode::Remove => {
+                // (of paths that lie on each other the one the way drives is meant)
+                let Some(k) = there.iter().find_map(|&l| self.next_on_way(&lanes, l)) else {
+                    say(tr("That path is not on the route: click a blue one", "Этого пути нет в маршруте: щёлкните синий"));
+                    return;
+                };
+                let out = self.taken_out(k, ed.shift_held);
+                let mut v = lanes.clone();
+                self.way_cut = Some(*out.start());
+                v.drain(out);
+                self.change_way(doc, &name, &lanes, &v);
+                return;
+            }
+            Mode::Via if self.steered(doc, &name) => {
+                if on_way.is_some() && !doc.timetable.vias(&name).iter().any(|v| self.net.as_ref().is_some_and(|n| n.lanes[l].key == v.path)) {
+                    say(tr("The route already goes over this lane", "Маршрут уже идёт по этой полосе"));
+                } else if !self.toggle_via(doc, &name, l) {
+                    say(tr("No road leads from the route to this lane", "От маршрута к этой полосе нет дороги"));
+                }
+                return;
+            }
+            Mode::Via => {
+                if on_way.is_some() {
+                    say(tr("The route already goes over this lane", "Маршрут уже идёт по этой полосе"));
+                } else if !self.put_path(doc, &name, &lanes, l) {
+                    say(tr("No road leads from the route to this lane", "От маршрута к этой полосе нет дороги"));
+                } else if there.len() > 1 {
+                    self.others = Some((lanes, None, there));
+                }
+                return;
+            }
+            Mode::After => {}
+        }
+        if let Some(k) = on_way {
             self.way_at = Some(After::Path(k));
             self.way_seen = lanes.clone();
             self.way_reveal = true;
@@ -190,20 +257,29 @@ impl TimetableUi {
     /// False: no path of the way is chosen.
     fn put_path(&mut self, doc: &mut Document, name: &str, lanes: &[usize], l: usize) -> bool {
         let Some(e) = self.edited(lanes, l) else { return false };
-        let Some(net) = &self.net else { return false };
+        self.change_way(doc, name, lanes, &e.lanes);
+        if self.way_mode == Mode::After && self.way_at != Some(After::Start) {
+            self.way_at = Some(After::Path(e.at));
+        }
+        true
+    }
+
+    /// The way changed by a click from `lanes` to `to`, and how much longer or shorter it is.
+    fn change_way(&mut self, doc: &mut Document, name: &str, lanes: &[usize], to: &[usize]) {
+        self.way_change = self.lengths(lanes, to);
+        self.set_way(doc, name, to);
+        self.way_seen = to.to_vec();
+        self.way_reveal = true;
+    }
+
+    /// How long two ways are (m).
+    fn lengths(&self, a: &[usize], b: &[usize]) -> Option<(f64, f64)> {
+        let net = self.net.as_ref()?;
         let long = |v: &[usize]| match v.last() {
             Some(&x) => way::metres(net, v, 0.0, net.lanes[x].length()),
             None => 0.0,
         };
-        let (was, now) = (long(lanes), long(&e.lanes));
-        self.set_way(doc, name, &e.lanes);
-        self.way_seen = e.lanes.clone();
-        self.way_change = Some((was, now));
-        if self.way_at != Some(After::Start) {
-            self.way_at = Some(After::Path(e.at));
-        }
-        self.way_reveal = true;
-        true
+        Some((long(a), long(b)))
     }
 
     /// The path edited after, the one under the cursor and what a click there would change, drawn
@@ -233,7 +309,13 @@ impl TimetableUi {
                 old.difference(&new).for_each(|&l| draw(l, 1.6, GONE, 0.5));
                 new.difference(&old).for_each(|&l| draw(l, 1.6, NEW, 0.55));
             }
-            if let Some(After::Path(k)) = self.way_at {
+            if self.way_mode == Mode::Remove {
+                if let Some(k) = self.under.lanes.iter().find_map(|&l| self.next_on_way(&lanes, l)) {
+                    lanes[self.taken_out(k, self.shift)].iter().for_each(|&l| draw(l, 2.4, GONE, 0.7));
+                }
+                return;
+            }
+            if let (Mode::After, Some(After::Path(k))) = (self.way_mode, self.way_at) {
                 if let Some(&l) = lanes.get(k) {
                     draw(l, 2.4, SELECTED, 0.6);
                 }
@@ -250,11 +332,29 @@ impl TimetableUi {
         let Some(at) = ctx.pointer_hover_pos() else { return };
         let lane = &net.lanes[l];
         let mut text = path_name(net, l);
-        if self.way_edit {
-            match self.next_on_way(&self.way_lanes(doc, name), l) {
-                Some(k) => text += &format!("\n{} {}", tr("On the way, number", "В маршруте, номер"), k + 1),
-                None if self.under.preview.is_none() => text += &format!("\n{}", tr("First click a path of the way (blue)", "Сначала щёлкните путь маршрута (синий)")),
-                None => text += &format!("\n{}", tr("Click: the way takes it (green new, red left out)", "Щелчок: маршрут пойдёт по нему (зелёное: новое, красное: убирается)")),
+        let lanes = self.way_lanes(doc, name);
+        let k = self.next_on_way(&lanes, l);
+        let more = match (self.way_mode, k) {
+            (Mode::Remove, _) => match self.under.lanes.iter().find_map(|&l| self.next_on_way(&lanes, l)) {
+                Some(k) => {
+                    let n = self.taken_out(k, self.shift).count();
+                    if n > 1 { format!("{} {n}", tr("Click: takes out paths:", "Щелчок: убирает пути, всего:")) } else { tr("Click: takes this path out", "Щелчок: убирает этот путь").to_string() }
+                }
+                None => tr("Not on the route: click a blue path", "Не в маршруте: щёлкните синий путь").into(),
+            },
+            (Mode::Via, _) if doc.timetable.vias(name).iter().any(|v| v.path == lane.key) && self.steered(doc, name) => tr("Click: no waypoint any more", "Щелчок: больше не промежуточная точка").into(),
+            (Mode::Via, Some(_)) => tr("The route already goes over this lane", "Маршрут уже идёт по этой полосе").into(),
+            (Mode::Via, None) if self.under.apart.is_some() => tr("No road leads from the route to this lane", "От маршрута к этой полосе нет дороги").into(),
+            (Mode::Via, None) => tr("Click: the bus goes over this lane", "Щелчок: автобус поедет по этой полосе").into(),
+            (Mode::After, Some(k)) => format!("{} {}", tr("Click: edit after this path, number", "Щелчок: править после этого пути, номер"), k + 1),
+            (Mode::After, None) if self.under.preview.is_none() => tr("First click a path of the way (blue)", "Сначала щёлкните путь маршрута (синий)").into(),
+            (Mode::After, None) => tr("Click: the way takes it (green new, red left out)", "Щелчок: маршрут пойдёт по нему (зелёное: новое, красное: убирается)").into(),
+        };
+        text += &format!("\n{more}");
+        // (how much a click makes of the way: what is left out may be out of sight)
+        if let Some((was, now)) = self.under.preview.as_ref().filter(|_| !lanes.is_empty()).and_then(|(_, e)| self.lengths(&lanes, &e.lanes)) {
+            if (now - was).abs() >= 10.0 {
+                text += &format!("\n{:.0} m {}", (now - was).abs(), if now > was { tr("longer", "длиннее") } else { tr("shorter", "короче") });
             }
         }
         if lane.against {
@@ -268,11 +368,18 @@ impl TimetableUi {
     /// The trip's paths are edited in the view from now on, or no longer.
     pub(super) fn edit_paths(&mut self, on: bool) {
         self.way_edit = on;
-        (self.way_at, self.others, self.way_change) = (None, None, None);
+        self.way_mode = Mode::After;
+        (self.way_at, self.others, self.way_change, self.way_cut) = (None, None, None, None);
         if on {
             self.want_lanes = true;
-            (self.picking, self.via_edit) = (false, None);
+            self.picking = false;
         }
+    }
+
+    /// The same, a click doing what `mode` says.
+    pub(super) fn edit_paths_by(&mut self, mode: Mode) {
+        self.edit_paths(true);
+        self.way_mode = mode;
     }
 
     /// The trip's way: found along the roads or picked by hand, its paths, and where it breaks.
@@ -288,16 +395,30 @@ impl TimetableUi {
         }
         ui.add_space(4.0);
         let mut again = false;
+        ui.label(RichText::new(tr("Change the route on the map", "Изменить маршрут на карте")).strong().color(pal().text_strong));
         ui.horizontal_wrapped(|ui| {
-            let label = if self.way_edit { tr("Done with the paths", "Готово") } else { tr("Edit the paths on the map", "Править пути на карте") };
-            if ui.add(egui::Button::selectable(self.way_edit, icons::labelled(Icon::Route, label))).on_hover_text(tr("Choose the way yourself, path by path, as in OMSI 2's editor", "Выберите путь сами, путь за путём, как в редакторе OMSI 2")).clicked() {
-                self.edit_paths(!self.way_edit);
-            }
-            if hand && ui.button(icons::labelled(Icon::Route, tr("Find the way automatically", "Найти путь автоматически"))).on_hover_text(tr("Forget the paths picked: the way is found along the roads again", "Забыть выбранные пути: путь снова найдётся по дорогам")).clicked() {
-                doc.timetable.set_by_hand(name, None);
-                again = true;
+            for (mode, icon, label, tip) in [
+                (Mode::Via, Icon::Junction, tr("Waypoint", "Промежуточная точка"), tr("Click a lane: the bus goes over it. Where it fits into the route is worked out for you", "Щёлкните полосу: автобус поедет по ней. Место в маршруте найдётся само")),
+                (Mode::Remove, Icon::Delete, tr("Remove paths", "Убрать пути"), tr("Click a path of the route to take it out", "Щёлкните путь маршрута, чтобы убрать его")),
+                (Mode::After, Icon::Route, tr("Edit after a path", "Править после пути"), tr("Choose a path of the route, then click on from there lane by lane: everything before it stays", "Выберите путь маршрута и продолжайте от него полоса за полосой: всё до него останется")),
+            ] {
+                let on = self.way_edit && self.way_mode == mode;
+                if ui.add(egui::Button::new(icons::labelled(icon, label)).selected(on)).on_hover_text(tip).clicked() {
+                    if on {
+                        self.edit_paths(false);
+                    } else {
+                        self.edit_paths_by(mode);
+                    }
+                }
             }
         });
+        if self.way_edit {
+            self.edit_section(ui, doc, name, &lanes);
+        }
+        if hand && ui.button(icons::labelled(Icon::Route, tr("Find the way automatically", "Найти путь автоматически"))).on_hover_text(tr("Forget the paths picked: the way is found along the roads again", "Забыть выбранные пути: путь снова найдётся по дорогам")).clicked() {
+            doc.timetable.set_by_hand(name, None);
+            again = true;
+        }
         if again {
             self.edit_paths(false);
             self.shown = None;
@@ -306,10 +427,8 @@ impl TimetableUi {
         if hand {
             ui.label(RichText::new(tr("The paths were picked by hand: they are kept when the stops change.", "Пути выбраны вручную: они сохраняются при изменении остановок.")).small().color(pal().text_dim));
         }
-        if self.way_edit {
-            self.edit_section(ui, doc, name, &lanes);
-        }
         let Some(net) = &self.net else { return };
+        let mut joined = None;
         // where the way breaks
         let gaps = way::gaps(net, &lanes);
         for &(k, m) in &gaps {
@@ -318,6 +437,9 @@ impl TimetableUi {
                 ui.label(coloured(icons::labelled(Icon::Warning, &text), pal().warn));
                 if small_button(ui, Icon::Focus, tr("Show on the map", "Показать на карте")) {
                     actions.push(Action::LookAt(net.lanes[lanes[k]].pts.last().unwrap().truncate()));
+                }
+                if ui.button(icons::labelled(Icon::Route, tr("Join up", "Соединить"))).on_hover_text(tr("Fills the gap with the shortest way across", "Заполняет разрыв кратчайшим путём")).clicked() {
+                    joined = Some(way::join(net, &lanes, k));
                 }
             });
         }
@@ -331,6 +453,16 @@ impl TimetableUi {
                 doc.timetable.mend_way(name);
                 self.shown = None;
             }
+        }
+        if let Some(j) = joined {
+            match j {
+                Some(v) => {
+                    self.change_way(doc, name, &lanes, &v);
+                    self.way_cut = None;
+                }
+                None => self.notes.push(tr("No road leads across this gap", "Через этот разрыв нет дороги").into()),
+            }
+            return;
         }
         if lanes.is_empty() {
             return;
@@ -351,7 +483,7 @@ impl TimetableUi {
                     }
                 }
             });
-            let chosen = if let (true, Some(After::Path(k))) = (self.way_edit, self.way_at) { Some(k) } else { None };
+            let chosen = if let (true, Mode::After, Some(After::Path(k))) = (self.way_edit, self.way_mode, self.way_at) { Some(k) } else { None };
             let row = ui.spacing().interact_size.y;
             let mut area = egui::ScrollArea::vertical().id_salt(("tt way list", lower(name))).max_height(360.0).auto_shrink([false, true]);
             if let (Some(k), true) = (chosen, self.way_reveal) {
@@ -388,7 +520,7 @@ impl TimetableUi {
         });
         self.way_reveal = false;
         if let Some(k) = choose {
-            if !self.way_edit {
+            if !self.way_edit || self.way_mode != Mode::After {
                 self.edit_paths(true);
             }
             (self.way_at, self.others, self.way_seen) = (Some(After::Path(k)), None, lanes.clone());
@@ -396,7 +528,7 @@ impl TimetableUi {
         if let Some(v) = remove {
             self.set_way(doc, name, &v);
             // (what the edits went on after may be another path now)
-            (self.way_at, self.others, self.way_change) = (None, None, None);
+            (self.way_at, self.others, self.way_change, self.way_cut) = (None, None, None, None);
         }
     }
 
@@ -410,16 +542,29 @@ impl TimetableUi {
             if let Some(After::Path(k)) = self.way_at {
                 let same = self.way_seen.get(k).and_then(|l| lanes.iter().position(|x| x == l));
                 self.way_at = if self.way_seen.get(k).is_some() && lanes.get(k) == self.way_seen.get(k) { Some(After::Path(k)) } else { same.map(After::Path) };
-                self.others = None;
             }
+            (self.others, self.way_cut, self.way_change) = (None, None, None);
             self.way_seen = lanes.to_vec();
         }
-        let (mut at, mut keep, mut other) = (self.way_at, self.way_keep, None);
+        let mode = self.way_mode;
+        let steered = mode == Mode::Via && self.steered(doc, name);
+        let (mut at, mut keep, mut other, mut done) = (self.way_at, self.way_keep, None, false);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             match at {
                 _ if lanes.is_empty() => {
                     wrapped(ui, RichText::new(tr("Click the first path of the way, then one path after the other.", "Щёлкните первый путь маршрута, затем остальные по порядку.")).color(pal().accent));
+                }
+                _ if mode == Mode::Via => {
+                    wrapped(ui, RichText::new(tr("Click any lane on the map: the bus goes over it, and the rest of the route stays.", "Щёлкните любую полосу на карте: автобус поедет по ней, остальной маршрут останется.")).color(pal().accent));
+                    if steered {
+                        wrapped(ui, RichText::new(tr("Click a waypoint (yellow) again to take it out.", "Щёлкните промежуточную точку (жёлтую) ещё раз, чтобы убрать её.")).small().color(pal().text_dim));
+                    }
+                }
+                _ if mode == Mode::Remove => {
+                    wrapped(ui, RichText::new(tr("Click a blue path on the map: it is taken out.", "Щёлкните синий путь на карте: он будет убран.")).color(pal().accent));
+                    let more = if self.way_cut.is_some() { tr("Shift+click another path: everything from here to there goes too. Then join up the gap below, or click lanes with Waypoint.", "Shift+щелчок по другому пути: уберётся всё отсюда до него. Затем соедините разрыв ниже или щёлкните полосы в режиме «Промежуточная точка».") } else { tr("For a long stretch click its first path, then its last one with Shift held.", "Для длинного участка щёлкните его первый путь, затем последний с нажатым Shift.") };
+                    wrapped(ui, RichText::new(more).small().color(pal().text_dim));
                 }
                 None => {
                     wrapped(ui, RichText::new(tr("1. Click a path of the way (blue). Everything before it stays as it is.", "1. Щёлкните путь маршрута (синий). Всё до него останется как есть.")).color(pal().accent));
@@ -430,10 +575,16 @@ impl TimetableUi {
                 Some(After::Path(k)) => {
                     wrapped(ui, RichText::new(format!("{} {}: {}", tr("Editing after path", "Правка после пути"), k + 1, path_name(net, lanes[k]))).strong().color(pal().text_strong));
                     wrapped(ui, RichText::new(tr("2. Click the lane the bus is to take next. Click on from there, or click another blue path to edit after that one.", "2. Щёлкните полосу, по которой автобус поедет дальше. Продолжайте оттуда или щёлкните другой синий путь, чтобы править после него.")).small().color(pal().accent));
-                    crate::ui::check(ui, &mut keep, tr("Keep detours after it", "Сохранять крюки после него")).on_hover_text(tr("On: the bus goes back to the old way as soon as it can. Off: a much shorter way on to the next stop takes the place of the old one", "Включено: автобус вернётся на прежний маршрут как можно раньше. Выключено: гораздо более короткий путь до следующей остановки заменит прежний"));
                 }
             }
+            if !lanes.is_empty() && ((mode == Mode::Via && !steered) || (mode == Mode::After && matches!(at, Some(After::Path(_))))) {
+                crate::ui::check(ui, &mut keep, tr("Keep detours after it", "Сохранять крюки после него")).on_hover_text(tr("On: the bus goes back to the old way as soon as it can. Off: a much shorter way on to the next stop takes the place of the old one", "Включено: автобус вернётся на прежний маршрут как можно раньше. Выключено: гораздо более короткий путь до следующей остановки заменит прежний"));
+            }
             ui.horizontal_wrapped(|ui| {
+                done = ui.button(icons::labelled(Icon::Check, tr("Done", "Готово"))).clicked();
+                if mode != Mode::After {
+                    return;
+                }
                 if !lanes.is_empty() && at != Some(After::Start) && ui.button(tr("Before the start", "Перед началом")).on_hover_text(tr("Lead the way to its first path from further back", "Начать маршрут раньше его первого пути")).clicked() {
                     at = Some(After::Start);
                 }
@@ -459,6 +610,10 @@ impl TimetableUi {
             (self.way_at, self.others) = (at, None);
         }
         self.way_keep = keep;
+        if done {
+            self.edit_paths(false);
+            return;
+        }
         // (the other path in place of the one taken: from the way as it was before the click)
         if let (Some(i), Some((was, from, mut there))) = (other, self.others.take()) {
             there.swap(0, i);

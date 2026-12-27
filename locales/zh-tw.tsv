@@ -6150,8 +6150,6 @@ Then click its stops in the view, in the order the bus calls at them: the track 
 A track belongs to the trip of the same name	Track 屬於同名的 Trip
 Then click its paths in the view, one after the other, and add the stops afterwards. It makes a trip of the same name with it	然後在畫面中逐一點擊其路徑，之後再加入車站。會同時建立同名的 Trip
 Reading the vehicles of OMSI 2… You can go on working meanwhile.	正在讀取 OMSI 2 的車輛… 期間可繼續工作。
-Waypoint: the way on from this stop must take a path you click	途經點：由此站開出後必須經過你點擊的路徑
-beside a stop makes a waypoint: the way on from it must take the path you click.	（車站旁）可設定途經點：由該站開出後必須經過你點擊的路徑。
 via path	途經路徑
 Click the path the way must take; several in driving order. Click one again to take it out.	點擊必須經過的路徑；如有多條，按行車次序點擊。再次點擊可移除。
 The stops in this trip's file can't be made out: they are kept as they are.	無法讀懂此班次檔案中的車站：保持原樣。
@@ -6192,8 +6190,6 @@ On the way, number	在路線中，序號
 First click a path of the way (blue)	請先點選路線上的一條路徑（藍色）
 Click: the way takes it (green new, red left out)	點選：路線改走這裡（綠色為新增，紅色為去除）
 Against its direction	與其方向相反
-Done with the paths	完成路徑編輯
-Edit the paths on the map	在地圖上編輯路徑
 Edit the way after this path	從這條路徑之後開始編輯路線
 Click the first path of the way, then one path after the other.	點選路線的第一條路徑，然後按順序逐條點選。
 1. Click a path of the way (blue). Everything before it stays as it is.	1. 點選路線上的一條路徑（藍色）。它之前的部分保持不變。
@@ -6211,3 +6207,27 @@ longer	更長
 shorter	更短
 undo	復原
 Several paths lie there. Another one was meant?	那裡有幾條路徑重疊。要選的是另一條嗎？
+Change the route on the map	在地圖上修改路線
+Waypoint	途經點
+Click a lane: the bus goes over it. Where it fits into the route is worked out for you	點選一條行車線：巴士會經過它。它在路線中的位置會自動計算
+Remove paths	移除路徑
+Click a path of the route to take it out	點選路線上的一條路徑即可移除
+Edit after a path	由某路徑之後編輯
+Choose a path of the route, then click on from there lane by lane: everything before it stays	先選路線上的一條路徑，再由那裏逐條點選行車線：它之前的都保持不變
+Join up	接上
+Fills the gap with the shortest way across	用最短的路把中斷處接上
+No road leads across this gap	沒有道路能接上這個中斷處
+That path is not on the route: click a blue one	這條路徑不在路線上：請點選藍色的
+The route already goes over this lane	路線已經經過這條行車線
+No road leads from the route to this lane	由路線沒有道路通往這條行車線
+Click: takes out paths:	點選：移除路徑數：
+Click: takes this path out	點選：移除這條路徑
+Not on the route: click a blue path	不在路線上：請點選藍色路徑
+Click: no waypoint any more	點選：取消這個途經點
+Click: the bus goes over this lane	點選：巴士會經過這條行車線
+Click: edit after this path, number	點選：由這條路徑之後編輯，編號
+Click any lane on the map: the bus goes over it, and the rest of the route stays.	點選地圖上任何行車線：巴士會經過它，其餘路線保持不變。
+Click a waypoint (yellow) again to take it out.	再次點選途經點（黃色）即可取消。
+Click a blue path on the map: it is taken out.	點選地圖上的藍色路徑即可移除。
+Shift+click another path: everything from here to there goes too. Then join up the gap below, or click lanes with Waypoint.	按住 Shift 點選另一條路徑：由這裏到那裏全部移除。然後在下方接上中斷處，或用「途經點」點選行車線。
+For a long stretch click its first path, then its last one with Shift held.	要移除一長段：先點選第一條路徑，再按住 Shift 點選最後一條。

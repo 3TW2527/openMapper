@@ -409,9 +409,16 @@ impl App {
 
     fn init_gfx(&mut self, el: &ActiveEventLoop) -> anyhow::Result<()> {
         let mut attrs = Window::default_attributes().with_title("openMapper").with_inner_size(winit::dpi::LogicalSize::new(std::env::var("OPENMAPPER_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(1440.0), 900.0)).with_min_inner_size(winit::dpi::LogicalSize::new(900.0, 600.0)).with_window_icon(winit::window::Icon::from_rgba(crate::icon::rgba(64), 64, 64).ok());
-        // (a screenshot run stays on top: a window under another gets no frames to take)
+        // (a screenshot run stays out of sight of whoever works at the screen, past its edge;
+        // OPENMAPPER_SHOT_SEEN: on the screen, on top, as a window under another gets no frames)
         if self.shot.is_some() {
-            attrs = attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop).with_active(false);
+            attrs = attrs.with_active(false);
+            attrs = if std::env::var_os("OPENMAPPER_SHOT_SEEN").is_some() { attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop) } else { attrs.with_position(winit::dpi::PhysicalPosition::new(-12000, -12000)) };
+            #[cfg(windows)]
+            {
+                use winit::platform::windows::WindowAttributesExtWindows;
+                attrs = attrs.with_skip_taskbar(true);
+            }
         }
         crate::logging::stage("creating the window");
         let window = Arc::new(el.create_window(attrs)?);
