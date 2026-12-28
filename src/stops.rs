@@ -154,20 +154,23 @@ impl StopKind {
     }
 }
 
-/// The side a platform lies on, as the game reads it (the string at index 5).
+/// The side a platform lies on, as the game reads it (the string at index 5). OMSI 2's editor
+/// says of it "0 - R, 1 - L, 2 - both", and on a map with left-hand traffic "0 - L, 1 - R".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
-    Right,
-    Left,
+    /// 0: the kerb's side, the right one, or the left one where traffic keeps left.
+    Kerb,
+    /// 1: the other side.
+    Far,
     Both,
 }
 
 impl Side {
-    pub fn label(self) -> &'static str {
-        match self {
-            Side::Right => tr("right of the road", "справа от дороги"),
-            Side::Left => tr("left of the road", "слева от дороги"),
-            Side::Both => tr("both sides", "с обеих сторон"),
+    pub fn label(self, left_hand: bool) -> &'static str {
+        match (self, left_hand) {
+            (Side::Kerb, false) | (Side::Far, true) => tr("right of the road", "справа от дороги"),
+            (Side::Far, false) | (Side::Kerb, true) => tr("left of the road", "слева от дороги"),
+            (Side::Both, _) => tr("both sides", "с обеих сторон"),
         }
     }
 }
@@ -192,7 +195,7 @@ fn num(s: Option<&String>) -> Option<f64> {
 
 impl StopSettings {
     /// What a stop's strings say; what they leave out is as the game takes it (one waiting
-    /// at most, none at least, getting off the mean of the two, 30 m, the right side).
+    /// at most, none at least, getting off the mean of the two, 30 m, the kerb's side).
     pub fn read(strings: &[String]) -> StopSettings {
         let enter_max = num(strings.get(1)).map(|v| v.round() as i32).unwrap_or(1);
         let enter_min = num(strings.get(2)).map(|v| v.round() as i32).unwrap_or(0);
@@ -205,9 +208,9 @@ impl StopSettings {
             exit,
             length: num(strings.get(4)).unwrap_or(30.0),
             side: match num(strings.get(5)).unwrap_or(0.0).round() as i32 {
-                1 => Side::Left,
+                1 => Side::Far,
                 2 => Side::Both,
-                _ => Side::Right,
+                _ => Side::Kerb,
             },
         }
     }
@@ -225,8 +228,8 @@ impl StopSettings {
         // (30 m is what the game takes for an empty string)
         strings[4] = if (self.length - 30.0).abs() < 1e-6 { String::new() } else { format!("{}", (self.length * 10.0).round() / 10.0) };
         strings[5] = match self.side {
-            Side::Right => String::new(),
-            Side::Left => "1".into(),
+            Side::Kerb => String::new(),
+            Side::Far => "1".into(),
             Side::Both => "2".into(),
         };
         strings[6] = self.kind.code().to_string();
@@ -235,7 +238,7 @@ impl StopSettings {
     /// A new stop of `kind` called `name`.
     pub fn new(name: &str, kind: StopKind) -> StopSettings {
         let (enter_max, enter_min, exit) = kind.defaults();
-        StopSettings { name: name.to_string(), kind, enter_max, enter_min, exit, length: 30.0, side: Side::Right }
+        StopSettings { name: name.to_string(), kind, enter_max, enter_min, exit, length: 30.0, side: Side::Kerb }
     }
 
     /// The strings of a new stop of `kind`.
@@ -286,17 +289,24 @@ mod tests {
     #[test]
     fn a_stock_stop_reads_as_the_game_does() {
         let s = StopSettings::read(&["Krankenhaus".into(), "15".into(), "0".into(), "0".into()]);
-        assert_eq!((s.enter_max, s.enter_min, s.exit, s.length, s.side, s.kind), (15, 0, 0, 30.0, Side::Right, StopKind::Regular));
+        assert_eq!((s.enter_max, s.enter_min, s.exit, s.length, s.side, s.kind), (15, 0, 0, 30.0, Side::Kerb, StopKind::Regular));
         // no exit string: the mean of the two
         let s = StopSettings::read(&["A".into(), "10".into(), "4".into()]);
         assert_eq!(s.exit, 7);
     }
 
     #[test]
+    fn the_kerb_is_on_the_left_where_traffic_keeps_left() {
+        let s = StopSettings::read(&["A".into(), "50".into(), "30".into(), "50".into(), "30".into(), "0".into()]);
+        assert_eq!((s.side.label(true), s.side.label(false)), (Side::Far.label(false), Side::Far.label(true)));
+        assert_eq!(s.side.label(true), tr("left of the road", "слева от дороги"));
+    }
+
+    #[test]
     fn settings_round_trip_through_the_strings() {
         let mut s = StopSettings::new("Markt", StopKind::Terminus);
         s.length = 45.5;
-        s.side = Side::Left;
+        s.side = Side::Far;
         let mut v = Vec::new();
         s.write(&mut v);
         assert_eq!(v.len(), 7);

@@ -59,6 +59,13 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
 - A trip's stops and track are edited in the panel on the right (Tracks & Trips): click the trip in
   the list. The window (Edit Timetable..., or "Times and tours…" there) is for lines, tours, times
   and vehicles.
+- `Trip is saved as` in the trip's panel chooses type 1 or type 2; tick `New trips too` to have every
+  new trip start with it (type 1 unless changed).
+- Drag a trip's stops (by the dots or the name) to put them in another order.
+- "Show at the stops" above the list has two switches, for the list and the map: **Passengers** (how
+  many wait and get off; "boarding only", "alighting only") and **Other routes** (the other lines
+  that call there). While picking stops, a click on a label takes that very stop, also where
+  several stop objects lie on one spot.
 - Below a trip's stops there are three buttons to change its route on the map; what a click does is
   written beside the cursor.
   - **Waypoint**: click any lane, the bus goes over it. Nothing has to be chosen first; the rest of

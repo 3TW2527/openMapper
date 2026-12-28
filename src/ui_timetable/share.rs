@@ -203,7 +203,7 @@ mod tests {
         for id in 1..=3 {
             let p = stand(id).unwrap();
             doc.tiles.get_mut(&(0, 0)).unwrap().tile.objects.push(omsi_map::MapObject { file: "Sceneryobjects\\Generic\\bus_stop.sco".into(), id, pos: [p.x, p.y, 0.0], flag: 7, ..Default::default() });
-            ui.stops.push(MapStop { tile: (0, 0), id, pos: p, name: id.to_string(), kind: Default::default() });
+            ui.stops.push(MapStop { tile: (0, 0), id, pos: p, name: id.to_string(), kind: Default::default(), people: crate::stops::StopSettings::new("", Default::default()) });
         }
         ui.net = Some(road_net());
         ui.select_trip(Some("B".into()));

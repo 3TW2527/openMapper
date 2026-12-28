@@ -153,6 +153,45 @@ impl Timetable {
         self.mark();
     }
 
+    /// The trip is saved with its stops on a track of its own (OMSI's type 1), not going by the
+    /// station links (type 2).
+    pub fn on_track(&self, name: &str) -> bool {
+        self.placed.contains_key(&key(name))
+    }
+
+    /// The trip saved as type 1 (`own`) or type 2 from now on. The way it goes stays.
+    pub fn set_on_track(&mut self, name: &str, own: bool) {
+        let k = key(name);
+        if own == self.on_track(name) || self.trip(name).is_none() {
+            return;
+        }
+        if own {
+            self.placed.insert(k, Vec::new());
+        } else {
+            // (what it was read with goes: a way laid out there is kept as one picked by hand)
+            let track = self.track_of(name).to_string();
+            let authored = self.authored(name);
+            if let Some(entries) = self.track(name).map(|t| t.entries.clone()) {
+                if !track.eq_ignore_ascii_case(name) && !self.tracks.iter().any(|t| track_name(t).eq_ignore_ascii_case(name)) {
+                    self.tracks.push(Track { path: format!("{name}.ttr").into(), entries });
+                }
+                if authored || self.by_hand(name) {
+                    self.hand.insert(k.clone());
+                    self.touch_track(name);
+                }
+            }
+            self.kept.remove(&k);
+            self.placed.remove(&k);
+        }
+        self.touch_route(name);
+    }
+
+    /// The trips to be saved as type 1 whose stops do not all lie on a way yet: written with
+    /// their stops alone, the game has no route for them.
+    pub fn without_way(&self) -> Vec<String> {
+        self.trips.iter().filter(|t| t.stations.len() >= 2 && self.changed.contains(&key(&format!("{}.ttp", t.name))) && self.on_track(&t.name)).filter(|t| !self.kept.get(&key(&t.name)).is_some_and(|k| k.as_read(&t.stations)) && placed::rows(self, t).is_none()).map(|t| t.name.clone()).collect()
+    }
+
     pub fn touch_trip(&mut self, name: &str) {
         self.changed.insert(key(&format!("{name}.ttp")));
         self.removed.remove(&key(&format!("{name}.ttp")));
@@ -583,6 +622,7 @@ pub fn follow_stop_tiles(doc: &mut Document) {
     for (i, k) in doc.order.iter().enumerate() {
         if let Some(t) = doc.tiles.get(k) {
             at.extend(t.tile.objects.iter().map(|o| (o.id, i as i32)));
+            at.extend(t.tile.spline_attachments.iter().map(|a| (a.id, i as i32)));
         }
     }
     let tt = &mut doc.timetable;
@@ -609,22 +649,26 @@ pub fn follow_stop_tiles(doc: &mut Document) {
 }
 
 /// The `Busstops.cfg` entries of stop objects (tile, IDCode): the name is the object's
-/// first label, the number after the id its fourth (as OMSI's editor writes them).
+/// first label, the number after the id its fourth (as OMSI's editor writes them). A stop
+/// standing on a spline is an attachment of it, with labels of the same kind.
 pub fn stop_entries(doc: &Document, ids: &[(TileKey, i64)]) -> Vec<BusStopEntry> {
     ids.iter()
         .filter_map(|&(k, id)| {
-            let o = doc.object(k, id)?;
+            let labels = doc.object(k, id).map(|o| &o.extra).or_else(|| doc.attachment(k, id).map(|a| &a.strings))?;
             let tile = doc.order.iter().position(|t| *t == k)?;
-            let name = o.extra.first().map(|s| s.trim().to_string()).unwrap_or_default();
-            let offset = o.extra.get(3).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
+            let name = labels.first().map(|s| s.trim().to_string()).unwrap_or_default();
+            let offset = labels.get(3).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
             Some(BusStopEntry { name, group: tile as i32, object_id: id, params: [offset, 0.0, 0.0] })
         })
         .collect()
 }
 
-/// Where stop object `id` stands (world).
+/// Where stop object `id` stands (world), on the ground or on a spline.
 pub fn stop_world(doc: &Document, files: &mut network::Files, id: i64) -> Option<glam::DVec3> {
-    let (k, o) = doc.tiles.iter().find_map(|(k, t)| t.tile.objects.iter().find(|o| o.id == id).map(|o| (*k, o)))?;
+    let Some((k, o)) = doc.tiles.iter().find_map(|(k, t)| t.tile.objects.iter().find(|o| o.id == id).map(|o| (*k, o))) else {
+        let (k, _) = doc.tiles.iter().find(|(_, t)| t.tile.spline_attachments.iter().any(|a| a.id == id))?;
+        return crate::selection::attachment_first(doc, *k, id).map(|r| r.pose.pos);
+    };
     let abs = files.get(&o.file).map(|f| f.abs_height).unwrap_or(false);
     Some(doc.object_world(k, o, abs))
 }

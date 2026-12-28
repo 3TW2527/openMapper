@@ -28,6 +28,7 @@ impl TimetableUi {
             ui.add(egui::TextEdit::singleline(&mut self.trip_filter).hint_text(tr("Search", "Поиск")).desired_width(180.0));
             if ui.button(icons::labelled(Icon::Add, tr("New trip", "Новый рейс"))).clicked() {
                 let name = doc.timetable.add_trip("", tr("Trip", "Рейс"), Vec::new());
+                self.typ_of_new(doc, &name);
                 self.select_trip(Some(name));
                 self.picking = true;
             }

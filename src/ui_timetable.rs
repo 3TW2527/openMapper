@@ -25,6 +25,7 @@ use crate::theme::pal;
 
 mod times;
 mod share;
+mod stoplist;
 mod trips;
 mod via;
 mod way;
@@ -43,6 +44,8 @@ struct MapStop {
     name: String,
     pos: DVec3,
     kind: crate::stops::StopKind,
+    /// Its people.
+    people: crate::stops::StopSettings,
 }
 
 /// Which part of a trip is shown: OMSI classic has its track beside the view and its times in
@@ -145,6 +148,18 @@ pub struct TimetableUi {
     /// The trip whose edits are for all trips of its track, while it is the one shown.
     for_all: Option<String>,
     ask_now: bool,
+    /// Labels at the stops switched off: the people there, the other lines.
+    hide_people: bool,
+    hide_lines: bool,
+    /// New trips are saved as type 2 (None: not read from the settings yet).
+    pub new_typ2: Option<bool>,
+    /// The lines at each stop, and when they were read.
+    lines_at: HashMap<i64, Vec<String>>,
+    lines_read: Option<std::time::Instant>,
+    /// Where the labels lie in the view (the last drawn on top).
+    label_rects: Vec<(egui::Rect, i64)>,
+    /// Where the pointer is.
+    pointer: Option<egui::Pos2>,
     /// To be told in the window.
     notes: Vec<String>,
 }
@@ -348,7 +363,7 @@ impl TimetableUi {
             .map(|&(tile, id, pos)| {
                 // (the strings of a stop on a spline are its attachment's)
                 let strings: &[String] = doc.object(tile, id).map(|o| o.extra.as_slice()).or_else(|| doc.tiles.get(&tile).and_then(|t| t.tile.spline_attachments.iter().find(|a| a.id == id)).map(|a| a.strings.as_slice())).unwrap_or(&[]);
-                MapStop { tile, id, pos, name: strings.first().cloned().unwrap_or_default(), kind: crate::stops::StopSettings::read(strings).kind }
+                MapStop { tile, id, pos, name: strings.first().cloned().unwrap_or_default(), kind: crate::stops::StopSettings::read(strings).kind, people: crate::stops::StopSettings::read(strings) }
             })
             .collect();
         self.stops.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
@@ -419,7 +434,7 @@ impl TimetableUi {
         self.net_built = None;
         self.ensure_net(doc, roots);
         if let Some(net) = &self.net {
-            let on_map: std::collections::HashSet<i64> = doc.tiles.values().flat_map(|t| t.tile.splines.iter().filter(|s| !s.deleted).map(|s| s.id).chain(t.tile.objects.iter().map(|o| o.id))).collect();
+            let on_map: std::collections::HashSet<i64> = doc.tiles.values().flat_map(|t| t.tile.splines.iter().filter(|s| !s.deleted).map(|s| s.id).chain(t.tile.objects.iter().map(|o| o.id)).chain(t.tile.spline_attachments.iter().map(|a| a.id))).collect();
             let changed: std::collections::HashSet<usize> = doc.order.iter().enumerate().filter(|(_, k)| doc.tiles.get(k).map(|t| t.dirty).unwrap_or(false)).map(|(i, _)| i).collect();
             for name in route::stale_trips(&doc.timetable, net, &doc.order, &on_map, &changed) {
                 log::info!("timetable: the way of {name} is found again (its roads changed)");
@@ -502,7 +517,7 @@ impl TimetableUi {
         if self.map.as_ref() != Some(&dir) {
             // another map: start afresh
             let (open, want_line, want_trip, want_new, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.want_trip.take(), self.want_new.take(), self.tours_tab, self.holidays_open);
-            *self = TimetableUi { side: self.side && (want_trip.is_some() || want_new.is_some()), open, want_line, want_trip, want_new, tours_tab, holidays_open, see_times: self.see_times, ask_now: self.ask_now, map: Some(dir), ..TimetableUi::new() };
+            *self = TimetableUi { side: self.side && (want_trip.is_some() || want_new.is_some()), open, want_line, want_trip, want_new, tours_tab, holidays_open, see_times: self.see_times, ask_now: self.ask_now, hide_people: self.hide_people, hide_lines: self.hide_lines, map: Some(dir), ..TimetableUi::new() };
         }
         let side = self.beside(ed);
         // (OMSI classic: the window is for the timetable, stops and paths are picked beside it)
@@ -545,12 +560,14 @@ impl TimetableUi {
         self.ask_shared(ctx, doc);
         if let Some(by_paths) = self.want_new.take() {
             let name = doc.timetable.add_trip("", if by_paths { "Track" } else { "Trip" }, Vec::new());
+            self.typ_of_new(doc, &name);
             self.show_all_trips(&doc.timetable);
             self.trip_filter.clear();
             self.select_trip(Some(name));
             self.edit_paths(by_paths);
             self.picking = !by_paths;
         }
+        self.pointer = ctx.pointer_latest_pos();
         self.pick_from_view(ed);
         let mut open = self.open;
         // (OMSI classic: at the side, the roads and stops to click in sight beside it)
@@ -581,6 +598,7 @@ impl TimetableUi {
         if timetable || traffic.is_some() {
             ed.history.push_snapshot(tr("Edit timetable", "Правка расписания"), crate::history::Snapshot { timetable: timetable.then_some(before), traffic, ..Default::default() });
         }
+        self.read_lines(&doc.timetable);
         self.update_shown(ed);
         self.shift = ed.shift_held;
         self.hover_path(ed);
@@ -651,7 +669,10 @@ impl TimetableUi {
         }
         let Some((hit, at)) = ed.picked.take() else { return };
         let Some(trip) = self.trip.clone() else { return };
+        // (a label is its stop, however many stops lie on the spot)
+        let label = self.pointer.and_then(|p| self.label_under(p));
         let hit = match hit {
+            _ if label.is_some() => label,
             Some(Sel::Object(_, id) | Sel::Attached(_, id)) if self.stops.iter().any(|s| s.id == id) => Some(id),
             _ => at.and_then(|p| {
                 self.stops.iter().map(|s| (s.id, (s.pos - p).truncate().length())).filter(|(_, d)| *d < PICK_REACH).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id)
@@ -866,6 +887,7 @@ impl TimetableUi {
         ui.horizontal(|ui| {
             if ui.button(icons::labelled(Icon::Add, tr("New trip", "Новый рейс"))).clicked() {
                 let name = doc.timetable.add_trip(&line, &format!("{line}_{}", trips.len() + 1), Vec::new());
+                self.typ_of_new(doc, &name);
                 if self.part == Part::Times {
                     // (its stops are picked in the panel beside the view)
                     self.want_pick = true;
@@ -881,6 +903,7 @@ impl TimetableUi {
                 stops.reverse();
                 let terminus = stops.last().map(|id| self.stop_name(&doc.timetable, *id)).unwrap_or_default();
                 let name = doc.timetable.add_trip(&line, &format!("{}_back", src.name), stops);
+                doc.timetable.set_on_track(&name, doc.timetable.on_track(&src.name));
                 if let Some(t) = doc.timetable.trip_mut(&name) {
                     t.profiles = src.profiles.clone();
                     t.terminus = terminus;
@@ -963,6 +986,38 @@ impl TimetableUi {
         }
     }
 
+    /// A trip just made: of the type chosen for new ones.
+    fn typ_of_new(&self, doc: &mut Document, name: &str) {
+        if self.new_typ2 == Some(true) {
+            doc.timetable.set_on_track(name, false);
+        }
+    }
+
+    /// OMSI's type 1 or type 2: how the trip is saved, and whether new trips are too.
+    fn typ_row(&mut self, ui: &mut egui::Ui, tt: &mut Timetable, name: &str) {
+        let own = tt.on_track(name);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("Trip is saved as", "Рейс сохраняется как"));
+            for (v, label, hint) in [
+                (true, tr("Type 1 (own track)", "Тип 1 (свой путь)"), tr("The trip drives exactly the paths shown here, whatever other trips do", "Рейс едет точно по показанным путям, что бы ни делали другие рейсы")),
+                (false, tr("Type 2 (station links)", "Тип 2 (связи остановок)"), tr("The trip goes by the station links: one way between two stops, shared by every type 2 trip", "Рейс едет по связям остановок: один путь между двумя остановками, общий для всех рейсов типа 2")),
+            ] {
+                if ui.selectable_label(own == v, label).on_hover_text(hint).clicked() && own != v {
+                    tt.set_on_track(name, v);
+                    self.shown = None;
+                }
+            }
+            let own = tt.on_track(name);
+            let mut same = self.new_typ2.unwrap_or(false) != own;
+            if ui.checkbox(&mut same, tr("New trips too", "И новые рейсы")).on_hover_text(tr("Every new trip starts with this type; kept when the editor is closed", "Каждый новый рейс начинается с этим типом; сохраняется после закрытия редактора")).changed() {
+                self.new_typ2 = Some(if same { !own } else { own });
+            }
+        });
+        if self.problems.contains_key(&lower(name)) && tt.on_track(name) && tt.trip(name).is_some_and(|t| t.stations.len() >= 2) {
+            ui.label(RichText::new(tr("No complete way through the stops yet: saved now, the game has no route for this trip.", "Полного пути через остановки пока нет: если сохранить сейчас, у рейса в игре не будет маршрута.")).color(pal().warn));
+        }
+    }
+
     /// A trip's stops and its way.
     fn track_part(&mut self, ui: &mut egui::Ui, doc: &mut Document, name: &str, actions: &mut Vec<Action>) {
         let name = name.to_string();
@@ -982,56 +1037,11 @@ impl TimetableUi {
             }
         });
 
+        self.typ_row(ui, tt, &name);
+
         // the stops
         ui.add_space(4.0);
-        let mut stations = t.stations.clone();
-        let name_of_trip = name.clone();
-        let mut changed = false;
-        let n = stations.len();
-        let mut fly = None;
-        let hand = tt.by_hand(&name);
-        for i in 0..n {
-            let id = stations[i];
-            ui.horizontal(|ui| {
-                let dot = if i == 0 { pal().ok } else if i + 1 == n { pal().error } else { pal().text };
-                ui.label(RichText::new(format!("{:>2}.", i + 1)).color(dot).monospace());
-                let known = self.stops.iter().any(|s| s.id == id);
-                let mut name = self.stop_name(tt, id);
-                if !known {
-                    name = format!("{name} ({})", tr("not on the map", "нет на карте"));
-                }
-                ui.add(egui::Label::new(RichText::new(name).color(if known { pal().text_strong } else { pal().warn })).truncate()).on_hover_text(format!("ID {id}"));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if small_button(ui, Icon::Delete, tr("Take out", "Убрать")) {
-                        tt.vias_without_stop(&name_of_trip, i);
-                        stations.remove(i);
-                        changed = true;
-                    } else if i + 1 < n && small_button(ui, Icon::Lower, tr("Move down", "Ниже")) {
-                        stations.swap(i, i + 1);
-                        changed = true;
-                    } else if i > 0 && small_button(ui, Icon::Raise, tr("Move up", "Выше")) {
-                        stations.swap(i, i - 1);
-                        changed = true;
-                    } else if known && small_button(ui, Icon::Focus, tr("Show on the map", "Показать на карте")) {
-                        fly = Some(id);
-                    }
-                });
-            });
-            if !hand && i + 1 < n && !changed {
-                self.via_rows(ui, tt, &name_of_trip, i, actions);
-            }
-            if changed {
-                break;
-            }
-        }
-        if let Some(id) = fly {
-            if let Some(s) = self.stops.iter().find(|s| s.id == id) {
-                actions.push(Action::LookAt(s.pos.truncate()));
-            }
-        }
-        if n == 0 {
-            ui.label(RichText::new(tr("No stops yet: Pick stops on the map, or Add stop… below.", "Остановок пока нет: «Выбрать на карте» или «Добавить…» ниже.")).color(pal().text_dim));
-        }
+        let mut order = self.stop_rows(ui, tt, &name, actions);
         ui.horizontal_wrapped(|ui| {
             let label = if self.picking { tr("Done picking", "Готово") } else { tr("Pick stops on the map", "Выбрать на карте") };
             if ui.add(egui::Button::selectable(self.picking, icons::labelled(Icon::Select, label))).on_hover_text(tr("Click the stops in the view one after the other, in the order the bus calls at them", "Кликайте остановки в окне карты одну за другой, в том порядке, в каком их проезжает автобус")).clicked() {
@@ -1045,20 +1055,22 @@ impl TimetableUi {
                 ui.add(egui::TextEdit::singleline(&mut self.stop_filter).hint_text(tr("Search", "Поиск")).desired_width(170.0));
                 let f = self.stop_filter.to_lowercase();
                 for s in self.stops.iter().filter(|s| f.is_empty() || s.name.to_lowercase().contains(&f)) {
-                    if ui.selectable_label(false, format!("{}  ·  {}", s.name, s.id)).clicked() {
+                    let told = self.told(s, &t.line).join(" · ");
+                    let told = if told.is_empty() { told } else { format!("  ·  {told}") };
+                    if ui.selectable_label(false, format!("{}  ·  {}{told}", s.name, s.id)).clicked() {
                         add = Some(s.id);
                     }
                 }
             });
             if let Some(id) = add {
-                stations.push(id);
-                changed = true;
+                order.get_or_insert_with(|| stoplist::Order::of(&t.stations)).push(id);
             }
         });
         if self.picking {
             ui.label(RichText::new(tr("Click stops on the map (they are marked orange)…", "Кликайте остановки на карте (отмечены оранжевым)…")).color(pal().accent));
         }
-        if changed {
+        let stations = order.as_ref().map(|o| o.stations.clone()).unwrap_or_else(|| t.stations.clone());
+        if let Some(order) = order {
             let terminus = stations.last().map(|id| self.stop_name(tt, *id));
             let Some(tm) = tt.trip_mut(&name) else { return };
             // (the sign follows the last stop while it showed the last stop's name)
@@ -1073,11 +1085,11 @@ impl TimetableUi {
             let old = std::mem::replace(&mut tm.stations, stations.clone());
             let n = stations.len();
             let remap = |list: &mut Vec<(i32, f32)>| {
-                *list = list.iter().filter_map(|&(i, m)| old.get(i as usize).and_then(|id| stations.iter().position(|x| x == id)).filter(|k| k + 1 < n).map(|k| (k as i32, m))).collect();
+                *list = list.iter().filter_map(|&(i, m)| order.now(i as usize).filter(|k| k + 1 < n).map(|k| (k as i32, m))).collect();
                 list.sort_by_key(|x| x.0);
             };
             // (how a station is served stays with it too; a stop put in is served as its kind says)
-            let kinds: Vec<(i64, i32)> = tm.profiles.first().map(|p| p.other_stopping.iter().filter_map(|&(i, v)| old.get(i as usize).map(|id| (*id, v))).collect()).unwrap_or_default();
+            let kinds: Vec<(i32, i32)> = tm.profiles.first().map(|p| p.other_stopping.clone()).unwrap_or_default();
             for p in &mut tm.profiles {
                 remap(&mut p.man_dep_time);
                 p.man_arr_time.retain(|x| x.0 as usize + 1 != old.len());
@@ -1086,7 +1098,7 @@ impl TimetableUi {
                     .iter()
                     .enumerate()
                     .filter_map(|(k, id)| {
-                        let v = kinds.iter().find(|x| x.0 == *id).map(|x| x.1).or_else(|| (!old.contains(id)).then(|| self.stops.iter().find(|s| s.id == *id).map(|s| s.kind.serve())).flatten().filter(|v| *v != 0))?;
+                        let v = order.from[k].and_then(|i| kinds.iter().find(|x| x.0 as usize == i)).map(|x| x.1).or_else(|| order.from[k].is_none().then(|| self.stops.iter().find(|s| s.id == *id).map(|s| s.kind.serve())).flatten().filter(|v| *v != 0))?;
                         Some((k as i32, v))
                     })
                     .collect();

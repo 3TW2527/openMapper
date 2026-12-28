@@ -371,7 +371,7 @@ pub(super) fn properties(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, l
                         }
                     });
                     if is_stop {
-                        if crate::ui_stops::settings(ui, &mut labels) {
+                        if crate::ui_stops::settings(ui, &mut labels, doc.global.left_hand_traffic) {
                             any = true;
                         }
                         let stops = crate::stops::all(doc);

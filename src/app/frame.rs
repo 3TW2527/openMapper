@@ -370,6 +370,16 @@ impl App {
             crate::ui_edit::paint_box(&ctx, &self.ed);
             crate::ui_edit::paint_ruler(&ctx, &self.ed, &self.cam, self.view);
             crate::ruler_area::paint(&ctx, &self.ed, &self.cam, self.view);
+            self.tt.paint_labels(&ctx, &self.ed, &self.cam, self.view);
+            // (the type new trips are saved as: from the settings, and back when changed)
+            match self.tt.new_typ2 {
+                None => self.tt.new_typ2 = Some(self.prefs.new_trips_typ2),
+                Some(v) if v != self.prefs.new_trips_typ2 => {
+                    self.prefs.new_trips_typ2 = v;
+                    self.prefs.save();
+                }
+                _ => {}
+            }
             crate::ui_edit::paint_cut(&ctx, &self.ed, &self.cam, self.view);
             if let Some(a) = self.assets.as_mut() {
                 crate::ui_traffic_rules::paint(&ctx, &mut self.ed, a, &self.cam, self.view);

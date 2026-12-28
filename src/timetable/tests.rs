@@ -1016,6 +1016,48 @@ fn a_waypoint_needs_one_click_wherever_it_lies() {
     assert!(e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
 }
 
+/// A trip changed from type 1 to type 2 and back goes the same way, and one with no way through
+/// its stops is named before it is saved.
+#[test]
+fn a_trips_type_can_be_chosen() {
+    let (out, mut tt) = authored("choose-type");
+    let ids = |tt: &Timetable, t: &str| tt.track(t).unwrap().entries.iter().map(|e| e.values[0] as i64).collect::<Vec<_>>();
+    let was = ids(&tt, "B");
+    assert!(tt.on_track("B"));
+    tt.set_on_track("B", false);
+    assert!(!tt.on_track("B") && tt.by_hand("B") && tt.on_track("A"));
+    assert_eq!((ids(&tt, "B"), ids(&tt, "A")), (was.clone(), was), "its way stays, and the trip it shared it with");
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    let read = |n: &str| omsi_timetable::Trip::load(&out.join("TTData").join(format!("{n}.ttp"))).unwrap();
+    assert_eq!((read("B").stations.len(), read("B").stations_legacy.len(), read("A").stations_legacy.len()), (3, 0, 3));
+    let mut tt = Timetable::load(&out, &[(0, 0)]);
+    assert!(!tt.on_track("B") && tt.without_way().is_empty());
+    tt.set_on_track("B", true);
+    assert_eq!(tt.without_way(), vec!["B".to_string()], "not placed on its track yet");
+    let at = |entry: usize| placed::Placed { entry, off: -3.0, along: 50.0 };
+    let track = tt.track("B").unwrap().entries.clone();
+    tt.set_by_hand("B", Some((track, Vec::new(), vec![at(0), at(1), at(5)])));
+    assert!(tt.without_way().is_empty());
+    save_to(&mut tt, &out, &[(0, 0)]).unwrap();
+    assert_eq!((read("B").stations.len(), read("B").stations_legacy.len(), read("B").display_name.as_str()), (0, 3, "B"));
+}
+
+/// A stop standing on a spline is found where it stands, and gets into the stop list.
+#[test]
+fn a_stop_on_a_spline_is_a_stop_too() {
+    let _map = crate::doc::one_map();
+    let mut doc = crate::doc::tests::sample_map(&crate::doc::tests::scratch("tt-stop-on-spline"));
+    let tile = &mut doc.tiles.get_mut(&(0, 0)).unwrap().tile;
+    let on = tile.splines.len();
+    tile.splines.push(omsi_map::MapSpline { file: "Splines\\road.sli".into(), id: 9001, pos: [50.0, 50.0, 0.0], length: 80.0, ..Default::default() });
+    let strings = ["On the road", "50", "30", "40", "30", "0", ""].map(String::from).to_vec();
+    tile.spline_attachments.push(omsi_map::SplineAttachment { file: "Sceneryobjects\\Generic\\bus_stop.sco".into(), id: 9002, spline_index: on as i32, strings, ..Default::default() });
+    let at = stop_world(&doc, &mut Files::default(), 9002).expect("it stands on the road");
+    assert!((at.truncate() - glam::DVec2::new(50.0, 50.0)).length() < 80.1, "{at}");
+    let e = stop_entries(&doc, &[((0, 0), 9002)]);
+    assert_eq!((e.len(), e[0].name.as_str(), e[0].object_id, e[0].params[0]), (1, "On the road", 9002, 40.0));
+}
+
 #[test]
 fn a_lane_change_is_not_counted_twice() {
     let (net, l) = two_lanes();

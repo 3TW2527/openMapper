@@ -102,6 +102,10 @@ pub struct Prefs {
     /// (File > Reload from disk still does it).
     #[serde(default)]
     pub map_watch_off: bool,
+    /// New trips are saved as OMSI's type 2 (by the station links), not type 1 (a track of
+    /// their own).
+    #[serde(default)]
+    pub new_trips_typ2: bool,
     /// The catalogue and the models are not read in again by themselves when files of the
     /// content folder or the installation change.
     #[serde(default)]

@@ -12,6 +12,12 @@ version from this file.
   says what it is made of, and is taken over for the trip or for every stop. The bus's top speed,
   the time at a stop and what other traffic costs can be set.
 
+- **Stops told apart while a route is built**: labels beside the stops, in the list and in the view,
+  say how many people wait and get off and which other lines call there, each to be switched off.
+  Clicking a label picks its stop, however many lie on one spot.
+- **Type 1 or type 2 is chosen per trip**, in the trip's panel, and kept for new trips if wanted (type 1
+  at first). A trip saved with no complete way through its stops is named in a warning.
+- **A trip's stops are dragged into order** (the up and down arrows are gone).
 - **A trip's route is changed on the map with three buttons**: Waypoint (click any lane, the bus goes
   over it, wherever in the route it lies), Remove paths (one click each, a stretch with Shift, and
   Join up for the gap), and Edit after a path (choose a path, then click on lane by lane). They work
@@ -20,6 +26,11 @@ version from this file.
   out, or kept, as you like.
 
 ### Changed
+- **Trips calling at stops that stand on a road piece** (attached to a spline) are saved with their
+  way. Such a stop was shown on the way and then not found when saving: the trip was written
+  without its place on the track, and the game had no route for it.
+- **The platform's side on maps with left-hand traffic**: the value 0 is the left of the road there,
+  as OMSI 2's own editor says; it was named the right one. The files did not change, only the name.
 - **Clicks take the exact lane**: the path under the cursor is drawn in the view with its number, also
   on bridges, where the road below was taken before. For the way, waypoints and station links.
 - **A click while picking is never lost**: where nothing was under the cursor (an invisible street,

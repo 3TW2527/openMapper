@@ -866,6 +866,10 @@ impl App {
         crate::editor::sync_entry_points(doc);
         self.tt.before_save(doc, self.roots.as_ref());
         crate::timetable::follow_stop_tiles(doc);
+        let lost = doc.timetable.without_way();
+        if !lost.is_empty() {
+            self.ed.toasts.push(crate::editor::Toast { text: format!("{}: {}", tr("Saved without a route, the game cannot drive them (no complete way through their stops)", "Сохранены без маршрута, игра не сможет по ним ехать (нет полного пути через остановки)"), lost.join(", ")), at: std::time::Instant::now(), error: true });
+        }
         let order = doc.order.clone();
         doc.timetable.follow_order(&order);
         doc.sync_mask_slots();

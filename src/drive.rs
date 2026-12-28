@@ -390,6 +390,7 @@ pub fn args(req: &Request, doc: &Document, target: glam::DVec2, yaw: f64, view: 
                         Some("2") => 0.0,
                         _ => -1.0,
                     };
+                    let side = if doc.global.left_hand_traffic { -side } else { side };
                     let h = heading.to_radians();
                     let right = glam::DVec2::new(h.cos(), -h.sin());
                     let at = at + right * side * 3.0;

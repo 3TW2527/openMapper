@@ -6231,3 +6231,23 @@ Click a waypoint (yellow) again to take it out.	再次點選途經點（黃色�
 Click a blue path on the map: it is taken out.	點選地圖上的藍色路徑即可移除。
 Shift+click another path: everything from here to there goes too. Then join up the gap below, or click lanes with Waypoint.	按住 Shift 點選另一條路徑：由這裏到那裏全部移除。然後在下方接上中斷處，或用「途經點」點選行車線。
 For a long stretch click its first path, then its last one with Shift held.	要移除一長段：先點選第一條路徑，再按住 Shift 點選最後一條。
+waiting	候車
+getting off	落車
+nobody gets on or off	無人上落車
+alighting only	只限落車
+boarding only	只限上車
+Show at the stops	在車站顯示
+How many wait at each stop and get off there, in the list and on the map	每個車站的候車及落車人數，顯示在清單和地圖上
+Other routes	其他路線
+Which other lines call at each stop, in the list and on the map	還有哪些路線停靠每個車站，顯示在清單和地圖上
+no other routes	沒有其他路線
+Drag to put the stop elsewhere in the order	拖動以調整車站次序
+Type 1 (own track)	類型 1（自有路徑）
+The trip drives exactly the paths shown here, whatever other trips do	班次完全按這裏顯示的路徑行駛，不受其他班次影響
+Type 2 (station links)	類型 2（車站連結）
+The trip goes by the station links: one way between two stops, shared by every type 2 trip	班次按車站連結行駛：兩個車站之間只有一條路徑，由所有類型 2 班次共用
+New trips too	新班次亦同
+Every new trip starts with this type; kept when the editor is closed	每個新班次都以此類型開始；關閉編輯器後仍會保留
+No complete way through the stops yet: saved now, the game has no route for this trip.	尚未有連貫所有車站的路徑：現在儲存的話，遊戲中此班次將沒有路線。
+Saved without a route, the game cannot drive them (no complete way through their stops)	已儲存但沒有路線，遊戲無法行駛（沒有連貫所有車站的路徑）
+Trip is saved as	班次儲存為

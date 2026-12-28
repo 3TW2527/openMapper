@@ -21,7 +21,7 @@ pub fn kind_picker(ui: &mut egui::Ui, kind: &mut StopKind) {
 }
 
 /// The settings of the stop whose strings are `labels`, edited in place; whether they changed.
-pub fn settings(ui: &mut egui::Ui, labels: &mut Vec<String>) -> bool {
+pub fn settings(ui: &mut egui::Ui, labels: &mut Vec<String>, left_hand: bool) -> bool {
     let mut s = StopSettings::read(labels);
     let was = s.clone();
     ui.add_space(4.0);
@@ -51,9 +51,9 @@ pub fn settings(ui: &mut egui::Ui, labels: &mut Vec<String>) -> bool {
         });
         prop_row(ui, tr("Platform", "Платформа"), |ui| {
             let mut side = s.side;
-            egui::ComboBox::from_id_salt("stop side").selected_text(side.label()).width(170.0).show_ui(ui, |ui| {
-                for v in [Side::Right, Side::Left, Side::Both] {
-                    ui.selectable_value(&mut side, v, v.label());
+            egui::ComboBox::from_id_salt("stop side").selected_text(side.label(left_hand)).width(170.0).show_ui(ui, |ui| {
+                for v in [Side::Kerb, Side::Far, Side::Both] {
+                    ui.selectable_value(&mut side, v, v.label(left_hand));
                 }
             });
             s.side = side;
