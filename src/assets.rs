@@ -60,6 +60,9 @@ impl Part {
 #[derive(Default)]
 pub struct ObjectModel {
     pub parts: Vec<Part>,
+    /// The meshes its script may switch on for a placement's labels (`shown_by_labels`): a
+    /// stop sign's second plate. Drawn only; they count neither for its size nor for a click.
+    pub switched: Vec<Part>,
     pub lo: Vec3,
     pub hi: Vec3,
     pub abs_height: bool,
@@ -146,6 +149,31 @@ impl ObjectModel {
         }
         Cow::Owned(out)
     }
+
+    /// Which of `switched` a placement with these labels shows: those its script switches on in
+    /// `{init}` and one `{frame}`.
+    pub fn shown_by_labels(&self, labels: &[String]) -> Vec<usize> {
+        let Some(program) = self.program.as_ref().filter(|_| !self.switched.is_empty() && labels.iter().any(|l| !l.is_empty())) else { return Vec::new() };
+        let vars = vars_after_frame(program, labels);
+        (0..self.switched.len()).filter(|i| self.switched[*i].visible.as_ref().is_some_and(|v| is_on(program, &vars, v))).collect()
+    }
+}
+
+/// The script's variables after `{init}` and one `{frame}` on these labels.
+fn vars_after_frame(program: &omsi_script::Program, labels: &[String]) -> omsi_script::State {
+    let mut state = omsi_script::State::new(program);
+    for (v, s) in state.str_vars.iter_mut().zip(labels) {
+        v.clone_from(s);
+    }
+    let mut vm = omsi_script::Vm::new();
+    vm.run_init(program, &mut state, &mut omsi_script::NullHost);
+    vm.run_frame(program, &mut state, &mut omsi_script::NullHost);
+    state
+}
+
+/// Whether a `[visible]` switch (variable, value) is on.
+fn is_on(program: &omsi_script::Program, state: &omsi_script::State, (var, value): &(String, f32)) -> bool {
+    program.var(var).is_some_and(|v| (state.get(v) - value).abs() < 1e-3)
 }
 
 pub struct SplineModel {
@@ -891,7 +919,11 @@ pub(crate) fn load_object(path: &Path, omsi: &Path, content: &Path) -> Option<Ob
             ..Default::default()
         }))
     });
+    // (its script on a placement without labels: a mesh switched on even then - a shop's sign
+    // by the hour - does not go by the labels, and stays left out)
+    let blank = program.as_ref().filter(|p| !label_names.is_empty() && !(p.init.is_empty() && p.frame.is_empty())).map(|p| (p.clone(), vars_after_frame(p, &[])));
     let mut parts = Vec::new();
+    let mut switched = Vec::new();
     let mut lo = Vec3::splat(f32::MAX);
     let mut hi = Vec3::splat(f32::MIN);
     // (a signal head's lenses: the German ones say `[visible] red 1`, the Hong Kong ones
@@ -901,9 +933,14 @@ pub(crate) fn load_object(path: &Path, omsi: &Path, content: &Path) -> Option<Ob
         // (the meshes a script switches on are left out unless they show by default; but a
         // signal head's lenses, which its crossing's program lights, are kept - dark until
         // it lights one; the seasons' props stay shown, as the cows and hay bales of summer)
+        let mut by_script = false;
         let visible = match gate_of(md.visible.as_ref()) {
             Gate::Shown => None,
-            Gate::Skipped => continue,
+            Gate::Skipped => {
+                let Some(v) = md.visible.as_ref().filter(|v| blank.as_ref().is_some_and(|(p, s)| p.var(&v.0).is_some() && !is_on(p, s, v))) else { continue };
+                by_script = true;
+                Some(v.clone())
+            }
             Gate::Lamp(var, value) => Some((var, value)),
         };
         let faded = signal.then(|| md.materials.iter().find_map(|d| d.alphascale.as_deref()).filter(|v| crate::editable::Lamp::of_var(v).is_some()).map(str::to_string)).flatten();
@@ -914,7 +951,7 @@ pub(crate) fn load_object(path: &Path, omsi: &Path, content: &Path) -> Option<Ob
         if mesh.is_empty() {
             continue;
         }
-        for p in &mesh.positions {
+        for p in mesh.positions.iter().filter(|_| !by_script) {
             lo = lo.min(*p);
             hi = hi.max(*p);
         }
@@ -952,14 +989,14 @@ pub(crate) fn load_object(path: &Path, omsi: &Path, content: &Path) -> Option<Ob
                 Material { texture: find_tex(&mat.texture, &dirs), color: mat.diffuse, alpha, glow }
             })
             .collect();
-        parts.push(Part { mesh, materials, texts, freetex, visible, faded });
+        if by_script { &mut switched } else { &mut parts }.push(Part { mesh, materials, texts, freetex, visible, faded });
     }
     // a junction plate draped onto its `[crossing_heightdeformation]` field, as openOMSI
     // (and Omsi.exe, as it loads the type) does: its arms meet roads that do not lie at the
     // plate's height, and the file's normals give way to ones made from the faces
     let deform = crate::object_paths::load_field(&sco, path);
     if let Some(field) = &deform {
-        for part in &mut parts {
+        for part in parts.iter_mut().chain(&mut switched) {
             for v in part.mesh.positions.iter_mut() {
                 if let Some(d) = crate::object_paths::field_height(field, v.x, v.y) {
                     v.z += d;
@@ -1035,7 +1072,7 @@ pub(crate) fn load_object(path: &Path, omsi: &Path, content: &Path) -> Option<Ob
             && sco.spline_helpers.is_empty()
             && !sco.is_traffic_light
             && is_tree_object(path, &sco.friendly_name, &sco.groups));
-    Some(ObjectModel { parts, lo, hi, abs_height: sco.absolute_height(), tree, is_tree, helpers, attachments, surface, holes, technical, editor_parts: sco.only_editor, paths: sco.paths.clone(), deform: deform.map(Arc::new), texts: model.text_textures.clone(), labels: label_names.clone(), program, lights: sco.traffic_lights.clone(), cycle: sco.traffic_lights_group, light_head: sco.is_traffic_light && sco.traffic_lights.is_empty() && !crate::texts::first_label_is_own(&label_names) })
+    Some(ObjectModel { parts, switched, lo, hi, abs_height: sco.absolute_height(), tree, is_tree, helpers, attachments, surface, holes, technical, editor_parts: sco.only_editor, paths: sco.paths.clone(), deform: deform.map(Arc::new), texts: model.text_textures.clone(), labels: label_names.clone(), program, lights: sco.traffic_lights.clone(), cycle: sco.traffic_lights_group, light_head: sco.is_traffic_light && sco.traffic_lights.is_empty() && !crate::texts::first_label_is_own(&label_names) })
 }
 
 impl Assets {
@@ -1279,6 +1316,52 @@ mod tests {
         // (the other names a lamp's variable goes by: no lamp, no crash)
         assert!(matches!(gate_of(Some(&("Left".into(), 1.0))), Gate::Skipped));
         assert_eq!(crate::editable::Lamp::of_var("#12"), None);
+    }
+
+    /// A stop sign's plates switched on in `{frame}` by its labels: which of them each
+    /// placement shows; and a switch that does not go by the labels stays off.
+    #[test]
+    fn a_script_switches_parts_on_by_the_labels() {
+        let dir = std::env::temp_dir().join(format!("openmapper-switched-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("s.txt"), "Base\nChild\nMid\n").unwrap();
+        std::fs::write(dir.join("v.txt"), "vis_child\nvis_mid\nshop\n").unwrap();
+        let set = |l: &str, v: &str| format!("(L.$.{l}) \"\" $=\n{{if}}\n0 (S.L.{v})\n{{else}}\n1 (S.L.{v})\n{{endif}}\n");
+        let both = "(L.L.vis_child) 1 = (L.L.vis_mid) 1 = &&\n{if}\n0 (S.L.vis_mid)\n{endif}\n";
+        std::fs::write(dir.join("s.osc"), format!("{{init}}\n{{end}}\n{{frame}}\n{}{}{both}1 (S.L.shop)\n{{end}}\n", set("Child", "vis_child"), set("Mid", "vis_mid"))).unwrap();
+        // (a triangle, as a `.x` file of its own)
+        std::fs::write(dir.join("p.x"), "xof 0303txt 0032\nMesh p {\n3;\n0;0;0;,\n1;0;0;,\n0;1;0;;\n1;\n3;0,1,2;;\nMeshMaterialList {\n1;\n1;\n0;;\nMaterial {\n1;1;1;1;;\n1;\n0;0;0;;\n0;0;0;;\n}\n}\n}\n").unwrap();
+        let gated = |v: &str| format!("[mesh]\np.x\n[visible]\n{v}\n1\n\n");
+        std::fs::write(dir.join("s.sco"), format!("[stringvarnamelist]\n1\ns.txt\n\n[varnamelist]\n1\nv.txt\n\n[script]\n1\ns.osc\n\n[mesh]\np.x\n\n{}{}{}", gated("vis_child"), gated("vis_mid"), gated("shop"))).unwrap();
+        let m = load_object(&dir.join("s.sco"), &dir, &dir).expect("the sign reads");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((m.parts.len(), m.switched.len()), (1, 2), "the shop's switch is left out");
+        let shown = |child: &str, mid: &str| m.shown_by_labels(&["b.png".to_string(), child.to_string(), mid.to_string()]);
+        assert_eq!(shown("", ""), Vec::<usize>::new());
+        assert_eq!(shown("c.png", ""), [0]);
+        assert_eq!(shown("", "m.png"), [1]);
+        assert_eq!(shown("c.png", "m.png"), [0]);
+        assert!(m.shown_by_labels(&[]).is_empty());
+    }
+
+    /// The Prestal bus stop sign itself, where it is installed.
+    #[test]
+    fn the_prestal_sign_shows_the_plate_its_labels_name() {
+        let Some(omsi) = crate::install::find_omsi_root(&crate::install::Prefs::default()) else { return };
+        let sco = omsi_cfg::resolve_path(&omsi, "Sceneryobjects/PresBC/PrestalBus_StopSign/StopSign.sco");
+        if !sco.is_file() {
+            eprintln!("no Prestal sign: skipped");
+            return;
+        }
+        let m = load_object(&sco, &omsi, &std::env::temp_dir().join("openmapper-sign-none")).expect("the sign reads");
+        assert_eq!((m.parts.len(), m.switched.len()), (2, 2), "pole and main plate; child and mid plate");
+        assert!(m.switched.iter().all(|p| !p.freetex.is_empty()), "their pictures come from the labels");
+        let shown = |c: &str, d: &str| -> Vec<String> { m.shown_by_labels(&["a".into(), c.into(), d.into()]).iter().map(|i| m.switched[*i].visible.clone().unwrap().0).collect() };
+        assert!(shown("", "").is_empty());
+        assert_eq!(shown("c", ""), ["vis_child"]);
+        assert_eq!(shown("", "m"), ["vis_mid"]);
+        assert_eq!(shown("c", "m"), ["vis_child"]);
     }
 
     /// A lens faded in by `[alphascale]` (the Hong Kong signal heads: no `[visible]`) is a

@@ -174,34 +174,38 @@ impl Renderer {
     /// copy of its own per text, the text drawn into those slots, and one whose label picks a
     /// picture (`[matl_freetex]`) gets the picture it names. Returns the model's key.
     pub(super) fn model_with_labels(&mut self, device: &wgpu::Device, key: &str, m: &Arc<ObjectModel>, labels: &[String], assets: &Assets) -> String {
+        // (the parts its script switches on for these labels are drawn with the rest)
+        let on = m.shown_by_labels(labels);
+        let parts: Vec<&crate::assets::Part> = m.parts.iter().chain(on.iter().map(|i| &m.switched[*i])).collect();
         // (a `[matl_freetex]` name a script writes in `{init}`, as openOMSI and Omsi.exe take
         // it: the block runs once for the placement, before the picture's name is read)
-        let after_init = (!m.parts.iter().all(|p| p.freetex.is_empty())).then(|| m.labels_after_init(labels));
+        let after_init = (!parts.iter().all(|p| p.freetex.is_empty())).then(|| m.labels_after_init(labels));
         let labels: &[String] = after_init.as_deref().unwrap_or(labels);
-        if m.texts.is_empty() || m.parts.iter().all(|p| p.texts.is_empty()) {
+        if on.is_empty() && (m.texts.is_empty() || parts.iter().all(|p| p.texts.is_empty())) {
             // (no text: a picture picked by a label is still a model of its own per picture)
-            if m.parts.iter().all(|p| p.freetex.is_empty()) {
+            if parts.iter().all(|p| p.freetex.is_empty()) {
                 self.model(device, key, m);
                 return key.to_string();
             }
         }
         let shown: Vec<&str> = m.texts.iter().map(|tt| crate::texts::label_of(tt).and_then(|i| labels.get(i)).map(String::as_str).unwrap_or("")).collect();
         // (the pictures the map's labels pick, resolved once per label value)
-        let picked: Vec<(&str, Option<PathBuf>)> = m
-            .parts
+        let picked: Vec<(&str, Option<PathBuf>)> = parts
             .iter()
             .flat_map(|p| p.freetex.iter())
             .filter_map(|&(_, i)| labels.get(i).map(String::as_str).map(str::trim).filter(|s| !s.is_empty()).map(|name| (name, assets.freetex_texture(key, name))))
             .collect();
-        let key = if picked.is_empty() {
+        let mut key = if picked.is_empty() {
             format!("{key}\u{1}{}", shown.join("\u{1}"))
         } else {
             format!("{key}\u{1}{}\u{2}{}", shown.join("\u{1}"), picked.iter().map(|(n, _)| *n).collect::<Vec<_>>().join("\u{1}"))
         };
+        for i in &on {
+            key.push_str(&format!("\u{4}{i}"));
+        }
         if !self.has_model(&key, m) {
             // (a signal head's lenses wait for the crossing's program: dark until then)
-            let parts: Vec<(&omsi_geometry::MeshData, Vec<Material>)> = m
-                .parts
+            let parts: Vec<(&omsi_geometry::MeshData, Vec<Material>)> = parts
                 .iter()
                 .filter(|p| p.lamp().is_none())
                 .map(|p| {

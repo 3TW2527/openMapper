@@ -26,6 +26,9 @@ version from this file.
   out, or kept, as you like.
 
 ### Changed
+- **Sign parts a script switches on by the object's labels are drawn**: a stop sign's second plate,
+  set in the script's `{frame}`, was left out of the view. Parts switched by anything else (a
+  shop's sign by the hour) stay left out.
 - **OMSI classic: `N` clones the selected object** with all it was given (turn, height over the
   surface, texts, links, rules, priority, what hangs on it). With nothing selected it makes a plain
   new one of the current type; until now both took the type and the turn and nothing else.
