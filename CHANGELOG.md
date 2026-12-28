@@ -29,6 +29,8 @@ version from this file.
 - **Trips calling at stops that stand on a road piece** (attached to a spline) are saved with their
   way. Such a stop was shown on the way and then not found when saving: the trip was written
   without its place on the track, and the game had no route for it.
+- **A route is found over two short paths lying on each other**: each was left out for the other and
+  the road ended there, so no way led into a bus station with a helper street on a junction.
 - **The platform's side on maps with left-hand traffic**: the value 0 is the left of the road there,
   as OMSI 2's own editor says; it was named the right one. The files did not change, only the name.
 - **Clicks take the exact lane**: the path under the cursor is drawn in the view with its number, also

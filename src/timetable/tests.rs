@@ -705,6 +705,30 @@ fn a_short_connector_is_driven_not_jumped() {
     assert!((g[0].1 - 1.0).abs() < 1e-6);
 }
 
+/// Two short pieces laid exactly on each other between two paths (a helper
+/// street on a junction's own piece): neither is left out for the other,
+/// the road goes on over them, and the path after them is still not jumped to.
+#[test]
+fn two_short_pieces_on_each_other_do_not_end_the_road() {
+    let tile = (0, 0);
+    let mut net = Network::default();
+    let p = |pts: &[(f64, f64)]| pts.iter().map(|q| DVec3::new(q.0, q.1, 0.0)).collect::<Vec<_>>();
+    let mut add = |id: i64, pts: Vec<DVec3>| net.add(PathKey { tile, id, path: 0 }, pts, 1.0, id as usize, 0, (true, false));
+    add(1, p(&[(0.0, 0.0), (0.0, 100.0)]));
+    add(2, p(&[(0.0, 100.0), (0.0, 101.0)]));
+    add(3, p(&[(0.0, 100.0), (0.0, 101.0)]));
+    add(4, p(&[(0.0, 101.0), (0.0, 200.0)]));
+    net.link();
+    let first = net.by_key[&PathKey { tile, id: 1, path: 0 }][0];
+    let mut ids: Vec<i64> = net.lanes[first].next.iter().map(|&l| net.lanes[l].key.id).collect();
+    ids.sort();
+    assert_eq!(ids, vec![2, 3]);
+    let r = route::find(&net, &[Some(DVec3::new(2.5, 50.0, 0.0)), Some(DVec3::new(2.5, 150.0, 0.0))], false, None);
+    assert!(r.ok(), "{:?}", r.problems);
+    assert_eq!(r.lanes.len(), 3);
+    assert!(way::gaps(&net, &r.lanes).is_empty());
+}
+
 /// The way picked path by path as in OMSI 2's editor: a path clicked after the end comes
 /// with the paths to it, one before the start goes first, another branch at a junction
 /// takes the place of the one it goes round, and a path of the way clicked is taken out.
