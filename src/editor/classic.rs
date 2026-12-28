@@ -120,7 +120,7 @@ impl Editor {
         }
     }
 
-    /// A thing newly selected: its type (and shape, and turn) is what N makes next, also after
+    /// A thing newly selected: its type (and a spline's shape) is what N makes next, also after
     /// it is let go.
     fn classic_note_selection(&mut self, lib: &Library) {
         if self.selected == self.classic.last {
@@ -142,11 +142,12 @@ impl Editor {
             Sel::Object(k, id) => {
                 let Some(o) = selection::any_object(doc, k, id) else { return };
                 self.object_type = Some(of_object(&o.file));
-                self.classic.turn = o.rot;
+                self.classic.taken = self.object_type.clone();
             }
             Sel::Attached(k, id) => {
                 let Some(a) = doc.attachment(k, id) else { return };
                 self.object_type = Some(of_object(&a.file));
+                self.classic.taken = self.object_type.clone();
             }
             Sel::Spline(k, id) => {
                 let Some(s) = doc.spline(k, id) else { return };
@@ -164,8 +165,9 @@ impl Editor {
 
     // ------------------------------------------------------------------ N
 
-    /// N: a new object (or spline) of the current type on the mouse; with a spline selected, a
-    /// piece as long as it at its end. False when the key is not the mode's.
+    /// N: a new object (or spline) of the current type on the mouse. With an object selected, a
+    /// clone of it with all it was given; with a spline selected, a piece as long as it at its
+    /// end. False when the key is not the mode's.
     pub fn classic_new(&mut self, lib: &Library) -> bool {
         if !self.classic.on || self.editing_paths() {
             return false;
@@ -174,7 +176,11 @@ impl Editor {
             return true;
         }
         match self.classic.tab {
-            Tab::Objects => self.classic_new_object(lib),
+            Tab::Objects => {
+                if !self.classic_clone_object(lib) {
+                    self.classic_new_object(lib);
+                }
+            }
             Tab::Splines => {
                 if !self.continue_spline() {
                     self.classic_new_spline(lib);
@@ -193,6 +199,54 @@ impl Editor {
         all.get(i).map(|s| s.to_string()).unwrap_or_else(|| rel.to_string())
     }
 
+    /// A clone of the selected object on the mouse: its turn, height, texts, links, rules,
+    /// priority and what hangs on it. False: none is selected, another type was chosen since, or
+    /// Random is to choose.
+    fn classic_clone_object(&mut self, lib: &Library) -> bool {
+        self.classic_note_selection(lib);
+        let Some(sel @ (Sel::Object(_, source) | Sel::Attached(_, source))) = self.selected else { return false };
+        if self.classic.options.random || self.object_type != self.classic.taken {
+            return false;
+        }
+        let Some(doc) = self.doc.as_mut() else { return false };
+        let clip = crate::clipboard::copy_one(doc, sel, |f| lib.find(f).is_some_and(|a| a.abs_height));
+        if clip.is_empty() {
+            return false;
+        }
+        if self.classic.surface.or(self.cursor).is_none() {
+            self.toast(tr("Point at the ground where the object is to stand", "Укажите на землю, где должен стоять объект"));
+            return true;
+        }
+        let tiles = crate::clipboard::tiles_touched(doc, &clip, clip.at.truncate());
+        if tiles.is_empty() {
+            self.error(tr("There is no tile here: add one with the Tiles tool", "Здесь нет тайла: добавьте его инструментом «Тайлы»"));
+            return true;
+        }
+        let mark = self.history.mark();
+        self.stop_twin = None;
+        self.history.begin(tr("Place object", "Установка объекта"));
+        for k in &tiles {
+            self.history.touch_tile(doc, *k);
+        }
+        self.history.touch_global(doc);
+        // (made where the first one stands: `classic_follow` measures its height there)
+        let (made, ids) = crate::clipboard::paste_ids(doc, &clip, clip.at);
+        for (old, new) in ids {
+            let p = crate::detail::of(doc, old);
+            if p > 0 {
+                crate::detail::set(doc, &mut self.history, &[(tiles[0], new)], p);
+            }
+        }
+        self.history.commit();
+        let Some(&Sel::Object(k, id)) = made.first() else { return true };
+        self.classic_hold(mark, Sel::Object(k, id), id);
+        if let Some(h) = &mut self.classic.held {
+            h.like = Some(source);
+        }
+        true
+    }
+
+    /// A new object of the current type with nothing taken from another one.
     fn classic_new_object(&mut self, lib: &Library) {
         let Some(chosen) = self.object_type.clone() else {
             self.toast(tr("Choose a type in the list, or click an object of it", "Выберите тип в списке или щёлкните объект этого типа"));
@@ -207,16 +261,11 @@ impl Editor {
             self.object_type = Some(self.classic_random(lib, &chosen));
         }
         self.stop_twin = None;
-        self.ghost_pos = Some((at, self.classic.turn[0]));
+        self.ghost_pos = Some((at, 0.0));
         let made = self.place_object(lib, false);
         self.ghost_pos = None;
         self.object_type = Some(chosen);
         let Some(Sel::Object(k, id)) = made else { return };
-        let turn = self.classic.turn;
-        if let Some(o) = self.doc.as_mut().and_then(|d| d.object_mut(k, id)) {
-            o.rot[1] = turn[1];
-            o.rot[2] = turn[2];
-        }
         self.classic_hold(mark, Sel::Object(k, id), id);
     }
 
@@ -267,10 +316,11 @@ impl Editor {
     fn classic_hold(&mut self, mark: u64, sel: Sel, id: i64) {
         self.set_tool(Tool::Select);
         self.select(Some(sel));
-        // (it is of the current type already, and its own turn is not to replace the one kept)
+        // (it is of the current type already)
         self.classic.last = Some(sel);
+        self.classic.taken = self.object_type.clone();
         self.classic.dock = None;
-        self.classic.held = Some(Held { mark, id, follows: false, placed: false });
+        self.classic.held = Some(Held { mark, id, follows: false, placed: false, like: None, lift: 0.0 });
     }
 
     // ------------------------------------------------------------------ on the mouse
@@ -281,6 +331,11 @@ impl Editor {
         let Some((o, d)) = self.aim else { return Some(ground) };
         let limit = (ground - o).length() + 2.0;
         let held = self.classic.held.map(|h| h.id);
+        Some(self.classic_met(assets, o, d, limit, [held, None]).unwrap_or(ground))
+    }
+
+    /// The first road or crossing the ray meets within `limit`, those of `skip` passed by.
+    fn classic_met(&self, assets: &mut Assets, o: DVec3, d: DVec3, limit: f64, skip: [Option<i64>; 2]) -> Option<DVec3> {
         let doc = self.doc.as_ref()?;
         let dv = d.as_vec3();
         let mut best: Option<(f64, DVec3)> = None;
@@ -295,7 +350,7 @@ impl Editor {
             }
             let org = tile_origin(*k);
             // (a crossing is a road too; a house or a tree is not stood upon)
-            for ob in t.tile.objects.iter().filter(|ob| Some(ob.id) != held) {
+            for ob in t.tile.objects.iter().filter(|ob| !skip.contains(&Some(ob.id))) {
                 if Self::object_off_ray(doc, o, dv, org, ob) {
                     continue;
                 }
@@ -314,7 +369,7 @@ impl Editor {
             if self.hide[2] {
                 continue;
             }
-            for s in t.tile.splines.iter().filter(|s| !s.deleted && Some(s.id) != held) {
+            for s in t.tile.splines.iter().filter(|s| !s.deleted) {
                 if Self::spline_off_ray(o, dv, org, s) {
                     continue;
                 }
@@ -339,7 +394,20 @@ impl Editor {
                 }
             }
         }
-        Some(best.map(|b| b.1).unwrap_or(ground))
+        best.map(|b| b.1)
+    }
+
+    /// How far the clone `id` stands over the surface where it was made, beside `source`.
+    fn classic_lift(&self, assets: &mut Assets, k: TileKey, id: i64, source: i64) -> f64 {
+        let Some((doc, o)) = self.doc.as_ref().and_then(|d| Some((d, d.object(k, id)?))) else { return 0.0 };
+        let abs = assets.object(&o.file).is_some_and(|m| m.abs_height);
+        let p = doc.object_world(k, o, abs);
+        let ground = doc.ground(p.truncate());
+        // (from just over it: a bridge above is not what it stands on)
+        let from = p.truncate().extend(p.z.max(ground) + 0.3);
+        let met = self.classic_met(assets, from, DVec3::NEG_Z, from.z - ground, [Some(id), Some(source)]);
+        let up = met.map_or(0.0, |m| m.z - ground);
+        p.z - ground - if abs || up.abs() > 0.05 { up } else { 0.0 }
     }
 
     fn classic_follow(&mut self, assets: &mut Assets, lib: &Library) {
@@ -355,6 +423,9 @@ impl Editor {
             }
             self.history.begin(tr("Place", "Установка"));
             h.follows = true;
+            if let (Some(source), Some(Sel::Object(k, id))) = (h.like.take(), self.selected) {
+                h.lift = self.classic_lift(assets, k, id, source);
+            }
             self.classic.held = Some(h);
         }
         // (undone, or another edit came between: it stands where it is)
@@ -399,7 +470,8 @@ impl Editor {
             return;
         }
         let up = to.z - doc.ground(to.truncate());
-        let z = if abs { to.z } else if up.abs() > 0.05 { up } else { 0.0 };
+        let lift = self.classic.held.map_or(0.0, |h| h.lift);
+        let z = lift + if abs { to.z } else if up.abs() > 0.05 { up } else { 0.0 };
         let org = tile_origin(k);
         let Some(o) = doc.object(k, id) else { return };
         let still = nk == k && (org + DVec2::new(o.pos[0], o.pos[1]) - to.truncate()).length() < 1e-6 && (o.pos[2] - z).abs() < 1e-6 && heading.is_none_or(|h| (h - o.rot[0]).abs() < 1e-6);
@@ -639,6 +711,7 @@ impl Editor {
             self.object_type = Some(rel.clone());
             if any {
                 self.replace_selected_objects(&rel);
+                self.classic.taken = Some(rel);
             }
         }
     }

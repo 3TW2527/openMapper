@@ -30,7 +30,8 @@ from the next map you open.
 | Select | Click. In the Objects tab only objects are taken, in Splines only splines |
 | Turn the view / zoom | Right button / Shift + right button (switch: Extras, Alt. View Control) |
 | Let go of the selection | Click the ground, or Esc. The type stays the current one |
-| New one of the current type | `N`, move the mouse, click |
+| Clone an object | Click it, `N` while it is selected, move the mouse, click: same turn, height over the surface, texts, links, priority and what hangs on it |
+| New one of the current type | Let go of the selection, `N`, move the mouse, click: nothing is taken from the object clicked before |
 | Turn an object | `R`, move the mouse, click |
 | Move it | `G`, move the mouse, click |
 | Height and other numbers | Type them on the right, Enter (blue: not applied yet) |
@@ -85,7 +86,8 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
 - Spline-Exp. writes the splines as a tile file has them, not in the original's own format.
 - There is no Create Roadmap/Lightmap, Find Zero-Splines, Background Image, Convert to World
   Coordinates, Auto Rot. All, Wireframe or Boundingboxes.
-- A copied object gets priority 0.
+- An object copied with Ctrl+C gets priority 0; a clone made with `N` keeps it.
+- With Random on, `N` takes any type of the folder, also while an object is selected.
 - Texts that are new here are in English, Russian and Chinese only.
 
 openMapper 0.3.15 writes every object's priority (the Prior. tab) as 0 when it saves a tile. This

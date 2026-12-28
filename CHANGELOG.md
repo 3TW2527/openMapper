@@ -26,6 +26,9 @@ version from this file.
   out, or kept, as you like.
 
 ### Changed
+- **OMSI classic: `N` clones the selected object** with all it was given (turn, height over the
+  surface, texts, links, rules, priority, what hangs on it). With nothing selected it makes a plain
+  new one of the current type; until now both took the type and the turn and nothing else.
 - **Trips calling at stops that stand on a road piece** (attached to a spline) are saved with their
   way. Such a stop was shown on the way and then not found when saving: the trip was written
   without its place on the track, and the game had no route for it.

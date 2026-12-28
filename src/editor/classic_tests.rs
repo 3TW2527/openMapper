@@ -83,6 +83,110 @@ fn a_new_object_follows_the_mouse_and_stays_selected() {
     assert!(ed.doc.as_ref().unwrap().object(k, id).is_some());
 }
 
+/// An object that was given everything an object can be given, and something hanging on it.
+fn dressed() -> (Editor, Assets, Library) {
+    let (mut ed, a, lib) = classic(Tab::Objects);
+    let t = ed.doc.as_mut().unwrap().tiles.get_mut(&(0, 0)).unwrap();
+    let o = t.tile.objects.iter_mut().find(|o| o.id == 1).unwrap();
+    o.rot = [30.0, 5.0, -3.0];
+    o.pos[2] = 1.5;
+    o.extra = vec!["Main Street".into(), "7".into()];
+    o.flag = 2;
+    o.var_parent = Some(2);
+    t.tile.attach_objects.push(MapObject { file: "sign.sco".into(), id: 6, parent_id: Some(1), rot: [15.0, 0.0, 0.0], ..Default::default() });
+    t.detail.insert(1, 2);
+    t.detail.insert(6, 1);
+    (ed, a, lib)
+}
+
+#[test]
+fn n_on_a_selected_object_clones_all_it_has() {
+    let (mut ed, mut a, lib) = dressed();
+    ed.select(Some(Sel::Object((0, 0), 1)));
+    let x = tile_size() + 20.0;
+    // (the clone stays selected, so another N clones the clone)
+    for n in 1..=2 {
+        point(&mut ed, &mut a, &lib, 60.0, 60.0);
+        ed.classic_new(&lib);
+        point(&mut ed, &mut a, &lib, x, 70.0);
+        ed.classic_drop();
+        let Some(Sel::Object(k, id)) = ed.selected else { panic!("nothing selected") };
+        let d = ed.doc.as_ref().unwrap();
+        let (was, o) = (d.object((0, 0), 1).unwrap(), d.object(k, id).unwrap());
+        assert_eq!((k, o.pos), ((1, 0), [20.0, 70.0, 1.5]));
+        assert_eq!((o.rot, &o.extra, o.flag, o.var_parent), (was.rot, &was.extra, was.flag, was.var_parent));
+        assert_eq!(crate::detail::of(d, id), 2);
+        let sign = d.tiles[&k].tile.attach_objects.iter().find(|s| s.parent_id == Some(id)).expect("its sign came along");
+        assert_eq!((sign.rot[0], crate::detail::of(d, sign.id)), (15.0, 1));
+        assert_eq!(objects(&ed), 1 + n);
+    }
+    ed.undo();
+    ed.undo();
+    assert_eq!((objects(&ed), crate::detail::of_map(ed.doc.as_ref().unwrap()).len()), (1, 2));
+}
+
+#[test]
+fn n_after_letting_go_makes_a_plain_new_one() {
+    let (mut ed, mut a, lib) = dressed();
+    ed.select(Some(Sel::Object((0, 0), 1)));
+    ed.classic_tick(&mut a, &lib);
+    ed.select(None);
+    point(&mut ed, &mut a, &lib, 60.0, 60.0);
+    ed.classic_new(&lib);
+    point(&mut ed, &mut a, &lib, 70.0, 60.0);
+    ed.classic_drop();
+    let Some(Sel::Object(k, id)) = ed.selected else { panic!("nothing selected") };
+    let d = ed.doc.as_ref().unwrap();
+    let o = d.object(k, id).unwrap();
+    assert_eq!((o.file.as_str(), o.pos, o.rot), ("Sceneryobjects\\x.sco", [70.0, 60.0, 0.0], [0.0; 3]));
+    assert!(o.extra.is_empty() && o.var_parent.is_none());
+    assert_eq!(crate::detail::of(d, id), 0);
+    assert_eq!(d.tiles[&k].tile.attach_objects.len(), 1);
+}
+
+#[test]
+fn esc_leaves_nothing_of_a_clone() {
+    let (mut ed, mut a, lib) = dressed();
+    ed.select(Some(Sel::Object((0, 0), 1)));
+    point(&mut ed, &mut a, &lib, 60.0, 60.0);
+    ed.classic_new(&lib);
+    point(&mut ed, &mut a, &lib, 70.0, 60.0);
+    assert!(ed.classic_cancel());
+    let d = ed.doc.as_ref().unwrap();
+    assert_eq!((objects(&ed), d.tiles[&(0, 0)].tile.attach_objects.len(), crate::detail::of_map(d).len()), (1, 1, 2));
+}
+
+#[test]
+fn another_type_chosen_or_random_is_not_a_clone() {
+    for random in [false, true] {
+        let (mut ed, mut a, lib) = dressed();
+        ed.select(Some(Sel::Object((0, 0), 1)));
+        point(&mut ed, &mut a, &lib, 60.0, 60.0);
+        ed.classic.options.random = random;
+        if !random {
+            ed.object_type = Some("Sceneryobjects\\y.sco".into());
+        }
+        ed.classic_new(&lib);
+        let Some(Sel::Object(k, id)) = ed.selected else { panic!("nothing selected") };
+        let o = ed.doc.as_ref().unwrap().object(k, id).unwrap();
+        assert!(o.extra.is_empty() && o.file.ends_with(if random { "x.sco" } else { "y.sco" }));
+    }
+}
+
+/// An object hanging on another is cloned as a free one, turned as it is seen.
+#[test]
+fn a_hanging_object_is_cloned_free() {
+    let (mut ed, mut a, lib) = dressed();
+    ed.select(Some(Sel::Object((0, 0), 6)));
+    point(&mut ed, &mut a, &lib, 60.0, 60.0);
+    ed.classic_new(&lib);
+    point(&mut ed, &mut a, &lib, 70.0, 60.0);
+    ed.classic_drop();
+    let Some(Sel::Object(k, id)) = ed.selected else { panic!("nothing selected") };
+    let o = ed.doc.as_ref().unwrap().object(k, id).expect("a free object");
+    assert_eq!((o.file.as_str(), o.rot[0], o.parent_id), ("sign.sco", 45.0, None));
+}
+
 #[test]
 fn esc_leaves_nothing_of_a_new_object() {
     let (mut ed, mut a, lib) = classic(Tab::Objects);

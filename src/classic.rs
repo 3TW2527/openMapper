@@ -135,6 +135,10 @@ pub struct Held {
     pub follows: bool,
     /// It was let go: what is done to it by itself (if that is switched on) comes next.
     pub placed: bool,
+    /// The object it is a clone of, until its height over the surface there was measured.
+    pub like: Option<i64>,
+    /// How far over the surface it stands (m): as far as the one it is a clone of.
+    pub lift: f64,
 }
 
 /// The shape the next spline is made with: that of the one selected last.
@@ -226,8 +230,9 @@ pub struct Classic {
     pub reveal: bool,
     pub held: Option<Held>,
     pub shape: Shape,
-    /// The turn (heading, pitch, bank) the next object is made with.
-    pub turn: [f64; 3],
+    /// The object type taken from the selection: while it is still the current one, N clones
+    /// the selected object.
+    pub taken: Option<String>,
     pub dock: Option<Dock>,
     /// Where the pointer was when Ctrl last held it on `dock`.
     pub dock_at: DVec2,
@@ -267,7 +272,7 @@ impl Default for Classic {
             reveal: false,
             held: None,
             shape: Shape::default(),
-            turn: [0.0; 3],
+            taken: None,
             dock: None,
             dock_at: DVec2::ZERO,
             flip: false,

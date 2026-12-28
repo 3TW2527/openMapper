@@ -157,26 +157,66 @@ pub fn copy(doc: &Document, sels: &[Sel], abs: impl Fn(&str) -> bool) -> Clip {
             }
         }
     }
-    // what hangs on the copied things, and on what hangs on them
-    let mut i = 0;
-    while i < parents.len() {
-        let (k, pid) = parents[i];
-        if let Some(t) = doc.tiles.get(&k) {
-            for a in t.tile.attach_objects.iter().filter(|a| a.parent_id == Some(pid)) {
-                if !clip.attached.iter().any(|x| x.id == a.id) {
-                    clip.attached.push(a.clone());
-                    parents.push((k, a.id));
+    clip.take_hanging(doc, parents);
+    clip
+}
+
+/// Copy one object as a free one. Unlike `copy` it also takes an object hanging on another
+/// (`[attachObj]`): the copy stands where that one is seen, on nothing.
+pub fn copy_one(doc: &Document, sel: Sel, abs: impl Fn(&str) -> bool) -> Clip {
+    let Sel::Object(k, id) = sel else { return copy(doc, &[sel], abs) };
+    if doc.object(k, id).is_some() {
+        return copy(doc, &[sel], abs);
+    }
+    let Some(t) = doc.tiles.get(&k) else { return Clip::default() };
+    let Some(mut o) = crate::selection::any_object(doc, k, id).cloned() else { return Clip::default() };
+    let a = abs(&o.file);
+    let world = doc.object_world(k, &o, a);
+    // (its turn is told from what it hangs on)
+    let mut parent = o.parent_id.take();
+    for _ in 0..16 {
+        let Some(p) = parent.and_then(|p| t.tile.objects.iter().chain(&t.tile.attach_objects).find(|x| x.id == p)) else { break };
+        o.rot[0] += p.rot[0];
+        parent = p.parent_id;
+    }
+    o.rot[0] = crate::roads::norm_deg(o.rot[0]);
+    o.attach_index = 0;
+    let at = DVec3::new(world.x, world.y, doc.ground(world.truncate()));
+    let up = world.z - at.z;
+    o.pos[2] = if a { world.z } else { up };
+    let mut clip = Clip { at, ..Default::default() };
+    clip.objects.push(ClipObject { o, off: DVec3::new(0.0, 0.0, if a { up } else { 0.0 }), abs: a, entry: None });
+    clip.take_hanging(doc, vec![(k, id)]);
+    clip
+}
+
+impl Clip {
+    /// What hangs on the copied things, and on what hangs on them.
+    fn take_hanging(&mut self, doc: &Document, mut parents: Vec<(TileKey, i64)>) {
+        let mut i = 0;
+        while i < parents.len() {
+            let (k, pid) = parents[i];
+            if let Some(t) = doc.tiles.get(&k) {
+                for a in t.tile.attach_objects.iter().filter(|a| a.parent_id == Some(pid)) {
+                    if !self.attached.iter().any(|x| x.id == a.id) {
+                        self.attached.push(a.clone());
+                        parents.push((k, a.id));
+                    }
                 }
             }
+            i += 1;
         }
-        i += 1;
     }
-    clip
 }
 
 /// Put a clip down with its middle at `at` (a ground point), with new IDCodes. What would
 /// lie outside the map is left out. Returns what was pasted.
 pub fn paste(doc: &mut Document, clip: &Clip, at: DVec3) -> Vec<Sel> {
+    paste_ids(doc, clip, at).0
+}
+
+/// `paste`, and the new IDCode of each thing by its old one.
+pub fn paste_ids(doc: &mut Document, clip: &Clip, at: DVec3) -> (Vec<Sel>, HashMap<i64, i64>) {
     let dz = at.z - clip.at.z;
     let mut out = Vec::new();
     let mut ids: HashMap<i64, i64> = HashMap::new();
@@ -263,7 +303,7 @@ pub fn paste(doc: &mut Document, clip: &Clip, at: DVec3) -> Vec<Sel> {
         crate::editor::sync_entry_points(doc);
     }
     doc.global_dirty = true;
-    out
+    (out, ids)
 }
 
 /// The tiles a paste at `at` writes into.
