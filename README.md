@@ -40,11 +40,11 @@ experienced map makers.
 ## Download
 
 The latest OMSI classic release is
-[**0.3.15-1**](https://github.com/3TW2527/openMapper/releases/tag/classic-0.3.15-1), made from openMapper 0.3.15:
+[**0.3.15-2**](https://github.com/3TW2527/openMapper/releases/tag/classic-0.3.15-2), made from openMapper 0.3.15:
 
 | Platform | Intel / AMD (x64) |
 | --- | --- |
-| Windows 10 / 11 | [`openMapper-OMSI-classic-0.3.15-1-windows-x64.zip`](https://github.com/3TW2527/openMapper/releases/download/classic-0.3.15-1/openMapper-OMSI-classic-0.3.15-1-windows-x64.zip) |
+| Windows 10 / 11 | [`openMapper-OMSI-classic-0.3.15-2-windows-x64.zip`](https://github.com/3TW2527/openMapper/releases/download/classic-0.3.15-2/openMapper-OMSI-classic-0.3.15-2-windows-x64.zip) |
 
 Unpack the folder anywhere and run `openmapper.exe`: nothing else has to be installed. The program is
 not signed, so Windows may show a warning at the first start. It keeps its own settings, so an
