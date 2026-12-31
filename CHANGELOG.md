@@ -7,6 +7,8 @@ version from this file.
 ## Unreleased
 
 ### Added
+- **Create Roadmap** (OMSI classic, the Tile panel): the pictures of the map from above, for each tile
+  and for the whole map, drawn as OMSI's own editor draws them.
 - **A trip's time reckoned from its way**: the bus is driven along the trip's own track by the
   speed limits, the bends, the stops it calls at and the traffic lights' programs. The estimate
   says what it is made of, and is taken over for the trip or for every stop. The bus's top speed,

@@ -1171,7 +1171,39 @@ impl App {
         self.texture_scan = Some(rx);
     }
 
+    /// "Create Roadmap": the map as it stands here, drawn on a thread of its own.
+    fn create_roadmap(&mut self) {
+        let (Some(doc), Some(roots)) = (self.ed.doc.as_ref(), self.roots.as_ref()) else { return };
+        if self.ui.roadmap.is_some() {
+            return;
+        }
+        // (pictures alone in a new folder would pass for a map there)
+        if self.collab.is_guest() || !doc.dir.join("global.cfg").is_file() {
+            self.ed.error(tr("Save the map first: its roadmap is kept in its folder", "Сначала сохраните карту: её обзорная карта хранится в её папке"));
+            return;
+        }
+        match crate::roadmap_job::Job::start(crate::roadmap_job::Order::new(doc, roots)) {
+            Ok(job) => self.ui.roadmap = Some(job),
+            Err(e) => self.ed.error(format!("{}: {e}", tr("Could not create the roadmap", "Не удалось создать обзорную карту"))),
+        }
+    }
+
+    fn poll_roadmap(&mut self) {
+        let Some(result) = self.ui.roadmap.as_ref().and_then(|j| j.poll()) else { return };
+        self.ui.roadmap = None;
+        match result {
+            Ok(made) => {
+                self.ed.toast(format!("{} {} ({})", tr("Roadmap created:", "Обзорная карта создана:"), made.dir.display(), made.tiles));
+                if made.missing > 0 {
+                    self.ed.error(format!("{} {}", tr("Missing from the roadmap, their files could not be read:", "Нет на обзорной карте, файлы не прочитаны:"), made.missing));
+                }
+            }
+            Err(e) => self.ed.error(format!("{}: {e}", tr("Could not create the roadmap", "Не удалось создать обзорную карту"))),
+        }
+    }
+
     pub(super) fn poll_textures(&mut self) {
+        self.poll_roadmap();
         if let Some(rx) = &self.maps_scan {
             match rx.try_recv() {
                 Ok(list) => {
@@ -1457,6 +1489,7 @@ impl App {
             }
             Action::Mesh(a) => self.mesh_action(a),
             Action::Shape(a) => self.shape_action(a),
+            Action::CreateRoadmap => self.create_roadmap(),
             Action::ExportTiles => {
                 if let Err(e) = self.export_tiles() {
                     self.ed.error(e.to_string());

@@ -138,6 +138,8 @@ pub enum Action {
     DetachLanes,
     /// Objects and splines of the tiles chosen with the Tiles tool, written as one OBJ.
     ExportTiles,
+    /// The pictures of the map from above that OMSI's navigation shows.
+    CreateRoadmap,
     /// The Logic tool's AI paths drawn as rail lanes, from the openMapper spline made for it.
     RailPathType,
     /// The relief of the whole map taken away, roads and paths laid on the flat ground.
@@ -336,6 +338,8 @@ pub struct UiState {
     pub history_open: bool,
     /// The preferences' starred and recently used assets, for the catalogue.
     pub favourites: Vec<String>,
+    /// A roadmap being drawn.
+    pub roadmap: Option<crate::roadmap_job::Job>,
     pub recent_assets: Vec<String>,
     /// The Roads tool's preview of the road type built with.
     pub road_look: crate::ui_spline::look::Look,
@@ -427,6 +431,7 @@ impl Default for UiState {
             vcs: Default::default(),
             history_open: false,
             favourites: Vec::new(),
+            roadmap: None,
             rule_presets: Vec::new(),
             quick: Default::default(),
             quick_edit: Default::default(),

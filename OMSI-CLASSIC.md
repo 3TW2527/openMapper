@@ -84,7 +84,12 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
   several lie on each other the panel lists the others.
 - Signal Rts and Chrono list what there is; editing opens openMapper's windows.
 - Spline-Exp. writes the splines as a tile file has them, not in the original's own format.
-- There is no Create Roadmap/Lightmap, Find Zero-Splines, Background Image, Convert to World
+- **Create Roadmap** (Tile) draws the pictures OMSI's editor draws, by the same rules: one for each
+  tile and `whole.roadmap.bmp`, in the map's `texture\map`. It draws the map as it stands in the
+  editor, saved or not, and every tile of it (OMSI leaves the roads and trees out where a tile is not
+  loaded). A tree the map gives no size gets the middle of its type's sizes; OMSI rolls dice. Only on
+  Windows.
+- There is no Create Lightmap, Find Zero-Splines, Background Image, Convert to World
   Coordinates, Auto Rot. All, Wireframe or Boundingboxes.
 - An object copied with Ctrl+C gets priority 0; a clone made with `N` keeps it.
 - With Random on, `N` takes any type of the folder, also while an object is selected.

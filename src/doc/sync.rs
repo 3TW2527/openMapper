@@ -47,7 +47,8 @@ fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, (u64, u64)>) {
                 walk(&p, &r, out);
             }
         } else if (!rel.is_empty() && FOLDERS.iter().any(|f| r.starts_with(&format!("{f}/")))) || (rel.is_empty() && wanted(&name)) {
-            if let Some(s) = stat(&p) {
+            // (a roadmap is drawn from the map, not a part of it: a new one changes no tile)
+            if let Some(s) = stat(&p).filter(|_| !name.contains(".roadmap.bmp")) {
                 out.insert(r, s);
             }
         }

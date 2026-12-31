@@ -6251,3 +6251,11 @@ Every new trip starts with this type; kept when the editor is closed	每個新�
 No complete way through the stops yet: saved now, the game has no route for this trip.	尚未有連貫所有車站的路徑：現在儲存的話，遊戲中此班次將沒有路線。
 Saved without a route, the game cannot drive them (no complete way through their stops)	已儲存但沒有路線，遊戲無法行駛（沒有連貫所有車站的路徑）
 Trip is saved as	班次儲存為
+Save the map first: its roadmap is kept in its folder	請先儲存地圖：路線圖存放在地圖的資料夾中
+Could not create the roadmap	無法建立路線圖
+Roadmap created:	路線圖已建立：
+Missing from the roadmap, their files could not be read:	路線圖中缺少的類型（檔案無法讀取）：
+This map has a roadmap already.	此地圖已有路線圖。
+Only on Windows: it is drawn as OMSI's editor draws it	僅限 Windows：以 OMSI 編輯器的方式繪製
+the drawing stopped	繪製中斷
+Replace it	取代

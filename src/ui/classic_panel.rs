@@ -623,6 +623,7 @@ fn tile_tab(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, actions: &mut 
     if wide(ui, there, "Convert into x terrain...") {
         actions.push(Action::ExportTiles);
     }
+    roadmap_button(ui, st, ed, actions);
     // openMapper's own, for the same tile
     ed.picked_tile = there.then_some(k);
     ui.separator();
@@ -634,6 +635,40 @@ fn tile_tab(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, actions: &mut 
     water_panel(ui, ed);
     crate::ui_geo::tiles_panel(ui, &mut st.geo);
     ed.end_panel_step_if_idle(ui.ctx());
+}
+
+/// OMSI's "Create Roadmap". One that is there is asked about: it may have been worked on by hand.
+fn roadmap_button(ui: &mut egui::Ui, st: &UiState, ed: &Editor, actions: &mut Vec<Action>) {
+    let Some(dir) = ed.doc.as_ref().map(|d| d.dir.clone()) else { return };
+    if let Some(job) = &st.roadmap {
+        ui.add(egui::ProgressBar::new(job.percent() as f32 / 100.0).text(format!("Create Roadmap  {} %", job.percent())));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        return;
+    }
+    let id = Id::new("classic roadmap again");
+    let mut ask = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if ask {
+        ui.label(RichText::new(tr("This map has a roadmap already.", "У этой карты уже есть обзорная карта.")).color(pal().warn));
+        ui.horizontal(|ui| {
+            if ui.button(tr("Replace it", "Заменить")).clicked() {
+                actions.push(Action::CreateRoadmap);
+                ask = false;
+            }
+            if ui.button(tr("Keep it", "Оставить")).clicked() {
+                ask = false;
+            }
+        });
+    } else {
+        let button = ui.add_enabled(crate::roadmap::AVAILABLE, egui::Button::new("Create Roadmap").min_size(Vec2::new(ui.available_width(), 24.0)));
+        let button = button.on_disabled_hover_text(tr("Only on Windows: it is drawn as OMSI's editor draws it", "Только в Windows: рисуется так же, как в редакторе OMSI"));
+        if button.clicked() {
+            ask = crate::roadmap_job::there(&dir);
+            if !ask {
+                actions.push(Action::CreateRoadmap);
+            }
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, ask));
 }
 
 fn terrain_tab(ui: &mut egui::Ui, st: &mut UiState, ed: &mut Editor, swatches: &HashMap<String, egui::TextureHandle>, wanted: &mut Vec<String>, actions: &mut Vec<Action>) {
