@@ -1355,13 +1355,13 @@ mod tests {
             return;
         }
         let m = load_object(&sco, &omsi, &std::env::temp_dir().join("openmapper-sign-none")).expect("the sign reads");
-        assert_eq!((m.parts.len(), m.switched.len()), (2, 2), "pole and main plate; child and mid plate");
+        assert_eq!((m.parts.len(), m.switched.len()), (3, 4), "pole and both sides of the main plate; both sides of the child and mid plate");
         assert!(m.switched.iter().all(|p| !p.freetex.is_empty()), "their pictures come from the labels");
-        let shown = |c: &str, d: &str| -> Vec<String> { m.shown_by_labels(&["a".into(), c.into(), d.into()]).iter().map(|i| m.switched[*i].visible.clone().unwrap().0).collect() };
+        let shown = |c: &str, d: &str| -> Vec<String> { m.shown_by_labels(&["PrestalBus".into(), "a".into(), c.into(), d.into()]).iter().map(|i| m.switched[*i].visible.clone().unwrap().0).collect() };
         assert!(shown("", "").is_empty());
-        assert_eq!(shown("c", ""), ["vis_child"]);
-        assert_eq!(shown("", "m"), ["vis_mid"]);
-        assert_eq!(shown("c", "m"), ["vis_child"]);
+        assert_eq!(shown("c", ""), ["vis_child", "vis_child"]);
+        assert_eq!(shown("", "m"), ["vis_mid", "vis_mid"]);
+        assert_eq!(shown("c", "m"), ["vis_child", "vis_child"]);
     }
 
     /// A lens faded in by `[alphascale]` (the Hong Kong signal heads: no `[visible]`) is a
