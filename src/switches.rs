@@ -182,10 +182,15 @@ pub struct Plan {
 
 /// The point of a spline nearest to `p` within `within` m (tile, id, distance along it).
 pub fn spline_at(doc: &Document, p: DVec2, within: f64) -> Option<(TileKey, i64, f64)> {
+    spline_at_where(doc, p, within, |_| true)
+}
+
+/// [`spline_at`] among the splines `keep` takes: the others are looked past.
+pub fn spline_at_where(doc: &Document, p: DVec2, within: f64, keep: impl Fn(&omsi_map::MapSpline) -> bool) -> Option<(TileKey, i64, f64)> {
     let mut best: Option<(f64, (TileKey, i64, f64))> = None;
     for (k, t) in &doc.tiles {
         let org = tile_origin(*k);
-        for s in t.tile.splines.iter().filter(|s| !s.deleted) {
+        for s in t.tile.splines.iter().filter(|s| !s.deleted && keep(s)) {
             if (DVec2::new(org.x + s.pos[0], org.y + s.pos[1]) - p).length() > s.length + within {
                 continue;
             }

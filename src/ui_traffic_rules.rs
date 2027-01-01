@@ -485,7 +485,7 @@ fn lane_line(l: &RuledLane) -> String {
 /// What the tool draws over the view while it is on: the lanes coloured, a row of signs on
 /// each road piece with rules, the signs of the junctions' arms, the road under the cursor
 /// marked with its rules beside it.
-pub fn paint(ctx: &egui::Context, ed: &mut Editor, assets: &mut Assets, cam: &crate::camera::Camera, view: egui::Rect) {
+pub fn paint(ctx: &egui::Context, ed: &mut Editor, assets: &mut Assets, lib: &crate::library::Library, cam: &crate::camera::Camera, view: egui::Rect) {
     if !ed.traffic_on() || ed.doc.is_none() || view.width() < 1.0 {
         return;
     }
@@ -501,7 +501,7 @@ pub fn paint(ctx: &egui::Context, ed: &mut Editor, assets: &mut Assets, cam: &cr
     let t = ed.traffic_rules.settings();
     let cursor = ed.cursor.filter(|_| ed.cursor_in_view);
     let dragging = t.dragging.is_some() || ctx.input(|i| i.pointer.any_down());
-    let road = cursor.and_then(|c| ed.road_at(c.truncate())).map(|(k, id, _)| crate::doc::Sel::Spline(k, id));
+    let road = cursor.and_then(|c| ed.car_road_at(lib, c.truncate())).map(|(k, id, _)| crate::doc::Sel::Spline(k, id));
     let road_name = road.and_then(|r| match r {
         crate::doc::Sel::Spline(k, id) => ed.doc.as_ref()?.spline(k, id).map(|s| s.file.rsplit(['\\', '/']).next().unwrap_or_default().trim_end_matches(".sli").to_string()),
         _ => None,

@@ -616,6 +616,12 @@ impl Editor {
         true
     }
 
+    /// The road at `p` that a rule can go on: the nearest with a path for cars. Kerbs,
+    /// footways and other splines without one are looked past.
+    pub fn car_road_at(&self, lib: &Library, p: DVec2) -> Option<(TileKey, i64, f64)> {
+        crate::switches::spline_at_where(self.doc.as_ref()?, p, 8.0, |s| lib.find(&s.file).is_some_and(|a| a.spline_paths.iter().any(|x| x.0 == 0)))
+    }
+
     /// The road pieces a click on `(k, id)` sets: that one, or the whole road of its type.
     pub fn traffic_pieces(&self, k: TileKey, id: i64, whole: bool) -> Vec<Sel> {
         if !whole {
@@ -651,7 +657,7 @@ impl Editor {
         match t.tab {
             Tab::RightOfWay => self.traffic_sign_at(assets, c, t.sign),
             Tab::Speed | Tab::Overtaking | Tab::Density => {
-                let Some((k, id, _)) = self.road_at(c) else {
+                let Some((k, id, _)) = self.car_road_at(lib, c) else {
                     self.toast(tr("No road under the cursor", "Под курсором нет дороги"));
                     return;
                 };
@@ -781,6 +787,29 @@ mod tests {
         ed.undo();
         let s2 = ed.doc.as_ref().unwrap().spline((0, 0), 2).unwrap().clone();
         assert!(s2.rules.iter().all(|r| r.kind == "speedlimit"), "{:?}", s2.rules);
+    }
+
+    #[test]
+    fn a_click_looks_past_splines_without_a_path_for_cars() {
+        let mut ed = Editor::default();
+        let mut doc = crate::selection::tests::flat_map(1);
+        crate::selection::tests::add_spline(&mut doc, (0, 0), 1, 10.0, 10.0, 0.0, 50.0, 0, 0);
+        // (a kerb and a footway beside the road, both nearer to the click)
+        crate::selection::tests::add_spline(&mut doc, (0, 0), 2, 13.0, 10.0, 0.0, 50.0, 0, 0);
+        crate::selection::tests::add_spline(&mut doc, (0, 0), 3, 14.0, 10.0, 0.0, 50.0, 0, 0);
+        let files = ["Splines\\street.sli", "Splines\\kerb.sli", "Splines\\walk.sli"];
+        for s in doc.tiles.get_mut(&(0, 0)).unwrap().tile.splines.iter_mut() {
+            s.file = files[s.id as usize - 1].into();
+        }
+        ed.doc = Some(doc);
+        let mut lib = crate::library::roads_for_tests(&[(files[0], 6.0), (files[1], 0.3), (files[2], 2.0)]);
+        lib.assets[0].spline_paths = vec![(0, 0), (0, 1)];
+        lib.assets[2].spline_paths = vec![(1, 2)];
+        let at = DVec2::new(13.6, 35.0);
+        assert_eq!(ed.road_at(at).map(|r| r.1), Some(3));
+        assert_eq!(ed.car_road_at(&lib, at).map(|r| r.1), Some(1));
+        // (with no road with lanes in reach there is nothing to pick)
+        assert_eq!(ed.car_road_at(&lib, DVec2::new(30.0, 35.0)), None);
     }
 
     #[test]

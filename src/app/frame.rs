@@ -382,7 +382,7 @@ impl App {
             }
             crate::ui_edit::paint_cut(&ctx, &self.ed, &self.cam, self.view);
             if let Some(a) = self.assets.as_mut() {
-                crate::ui_traffic_rules::paint(&ctx, &mut self.ed, a, &self.cam, self.view);
+                crate::ui_traffic_rules::paint(&ctx, &mut self.ed, a, &self.lib, &self.cam, self.view);
             }
             crate::ui_vcs::paint(&ctx, &self.ui.vcs, &self.ed, &self.cam, self.view);
             crate::collab::presence::paint(&ctx, &self.collab, &self.ed, &self.cam, self.view);
