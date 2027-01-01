@@ -419,6 +419,9 @@ pub fn go_on(net: &Network, lanes: &[usize], at: usize, l: usize, until: Option<
     if from >= lanes.len() {
         return Edited { lanes: out, at: here };
     }
+    // (the way to `l` has passed the next stop already: nothing after that is left out, the bus
+    // goes back at once)
+    let keep = keep || until.is_some_and(|u| u < from);
     let until = until.filter(|u| *u >= from).unwrap_or(lanes.len() - 1).min(lanes.len() - 1);
     let mut left = vec![0.0; lanes.len() + 1];
     for k in (0..lanes.len()).rev() {
@@ -474,10 +477,11 @@ pub fn go_on(net: &Network, lanes: &[usize], at: usize, l: usize, until: Option<
     done(out, path_from(&back, l, lanes[soon]).unwrap_or_default(), soon)
 }
 
-/// The way led over lane `l` (a path clicked), where in it worked out here: the place that changes
-/// the least of it, no stop (`stops`: their places in the way) left out. What follows is as with
-/// [`go_on`]; past either end the way is led on to `l`. None: no road leads from the way to it.
-pub fn over(net: &Network, lanes: &[usize], l: usize, stops: &[usize], keep: bool) -> Option<Edited> {
+/// The way of paths alone, without stops to lead it between (see [`super::steer`] for one with),
+/// led over lane `l` (a path clicked), where in it worked out here: the place that changes the
+/// least of it. What follows is as with [`go_on`]; past either end the way is led on to `l`. None:
+/// no road leads from the way to it.
+pub fn over(net: &Network, lanes: &[usize], l: usize, stops: &[usize]) -> Option<Edited> {
     let Some(&last) = lanes.last() else { return Some(Edited { lanes: vec![l], at: 0 }) };
     let (from_l, to_l) = (search_from(net, l), search_to(net, l));
     let len = net.lanes[l].length();
@@ -514,7 +518,7 @@ pub fn over(net: &Network, lanes: &[usize], l: usize, stops: &[usize], keep: boo
         return Some(begin_at(net, lanes, l));
     }
     let (_, i) = best?;
-    Some(go_on(net, lanes, i, l, next_stop(i), keep))
+    Some(go_on(net, lanes, i, l, next_stop(i), false))
 }
 
 /// The gap after lane number `k` of the way filled with the shortest way across (None: no road
@@ -582,9 +586,13 @@ fn ray_to_segment(o: DVec3, d: DVec3, a: DVec3, b: DVec3) -> (f64, f64) {
     ((q - o - d * t).length(), q.z)
 }
 
-/// The way of trip `name` through its stops at `positions`: its paths picked by hand where
+/// The way of trip `name` through its stops at `positions`: over its waypoints where it has some
+/// (from what it was before them, see [`super::via`]), its paths picked by hand where
 /// they are, else along the track it was read with, else as found along the roads.
 pub fn of_trip(net: &Network, tt: &super::Timetable, name: &str, order: &[TileKey], positions: &[Option<DVec3>], left_hand: bool) -> Route {
+    if let Some(r) = super::via::way(net, tt, name, order, positions, left_hand, None) {
+        return r;
+    }
     if tt.by_hand(name) {
         if let Some(lanes) = tt.track(name).and_then(|t| lanes_of_track(net, &t.entries, order).into_iter().collect::<Option<Vec<usize>>>()) {
             return along(net, &lanes, positions, left_hand);
@@ -593,5 +601,5 @@ pub fn of_trip(net: &Network, tt: &super::Timetable, name: &str, order: &[TileKe
     if let Some(r) = super::kept::way(net, tt, name, order, positions, left_hand) {
         return r;
     }
-    super::route::find_via(net, positions, left_hand, super::route::ways_of(tt, name, net, order), &super::via::lanes(net, &tt.vias(name)))
+    super::route::find_via(net, positions, left_hand, super::route::ways_of(tt, name, net, order), &[])
 }

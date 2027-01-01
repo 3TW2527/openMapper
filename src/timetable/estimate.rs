@@ -2,6 +2,8 @@
 //! limits (`[rule] speedlimit`), the bends and the stops it calls at, with the wait to be
 //! expected at each traffic light its paths obey.
 
+use omsi_timetable::TripProfile;
+
 use super::network::Network;
 use super::route::Route;
 
@@ -68,20 +70,35 @@ impl Light {
     }
 }
 
-/// How the bus is driven.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// How the bus is driven, and how long it stands.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Driving {
     /// The fastest it goes (km/h).
     pub top: f64,
-    /// How long it stands at a stop (s).
-    pub stop: f64,
     /// What other traffic adds to the time it drives (0.1: a tenth).
     pub traffic: f64,
+    /// The time between the stops, lights and traffic with it, against the one reckoned (1: as
+    /// reckoned).
+    pub pace: f64,
+    /// How long it stands at a stop (s), and how much longer for each who boards.
+    pub stop: f64,
+    pub board: f64,
+    /// How many board at each stop, where nothing better is known.
+    pub riders: f64,
 }
 
 impl Default for Driving {
     fn default() -> Driving {
-        Driving { top: 70.0, stop: 20.0, traffic: 0.1 }
+        Driving { top: 70.0, traffic: 0.1, pace: 0.76, stop: 8.0, board: 2.0, riders: 2.5 }
+    }
+}
+
+impl Driving {
+    /// As it was reckoned before there was a pace.
+    #[cfg(test)]
+    pub fn before() -> Driving {
+        Driving { pace: 1.0, stop: 20.0, board: 0.0, ..Default::default() }
     }
 }
 
@@ -105,13 +122,25 @@ impl Estimate {
         self.legs.iter().chain(&self.stands).sum()
     }
 
+    /// The same way at another pace: `by` times what it is now, standing at the stops as long.
+    pub fn paced(&self, by: f64) -> Estimate {
+        Estimate { legs: self.legs.iter().map(|l| l * by).collect(), stands: self.stands.clone(), drive: self.drive * by, lights: self.lights * by, traffic: self.traffic * by, light_count: self.light_count }
+    }
+
+    /// Standing at the stops between the first and the last it calls at (`riders`: how many board
+    /// at each; None: as `d` says for all).
+    pub fn stand(&mut self, calls: &[bool], d: &Driving, riders: Option<&[f64]>) {
+        let n = calls.len();
+        self.stands = (0..n).map(|k| if k == 0 || k + 1 == n || !calls[k] { 0.0 } else { (d.stop + d.board * riders.and_then(|r| r.get(k)).copied().unwrap_or(d.riders)).max(0.0) }).collect();
+    }
+
     /// When it leaves each stop (the last: when it is there), minutes after the start.
-    pub fn times(&self) -> Vec<f32> {
+    pub fn times(&self) -> Vec<f64> {
         let mut t = 0.0;
         let mut out = vec![0.0];
         for (i, l) in self.legs.iter().enumerate() {
             t += l + self.stands.get(i + 1).copied().unwrap_or(0.0);
-            out.push((t / 60.0) as f32);
+            out.push(t / 60.0);
         }
         out
     }
@@ -125,8 +154,9 @@ struct Piece {
     light: Option<Light>,
 }
 
-/// The time the way `r` takes, calling at the stops `calls` says (None: no way).
-pub fn estimate(net: &Network, r: &Route, calls: &[bool], d: &Driving) -> Option<Estimate> {
+/// The time the way `r` takes, calling at the stops `calls` says, `riders` boarding at each
+/// (None: as `d` has it). None: no way.
+pub fn estimate(net: &Network, r: &Route, calls: &[bool], d: &Driving, riders: Option<&[f64]>) -> Option<Estimate> {
     let n = r.stops.len();
     if n < 2 || r.legs.len() + 1 != n || calls.len() != n {
         return None;
@@ -182,7 +212,9 @@ pub fn estimate(net: &Network, r: &Route, calls: &[bool], d: &Driving) -> Option
     for i in (0..m).rev() {
         v[i] = v[i].min((v[i + 1] * v[i + 1] + 2.0 * BRAKE * pieces[i].len).sqrt());
     }
-    let mut e = Estimate { stands: vec![0.0; n], ..Default::default() };
+    let mut e = Estimate::default();
+    e.stand(calls, d, riders);
+    let pace = d.pace.max(0.0);
     for k in 0..n - 1 {
         let (mut drive, mut lights) = (0.0, 0.0);
         for i in stop_at[k]..stop_at[k + 1] {
@@ -197,14 +229,12 @@ pub fn estimate(net: &Network, r: &Route, calls: &[bool], d: &Driving) -> Option
                 e.light_count += 1;
             }
         }
+        (drive, lights) = (drive * pace, lights * pace);
         let traffic = drive * d.traffic.max(0.0);
         e.drive += drive;
         e.lights += lights;
         e.traffic += traffic;
         e.legs.push(drive + lights + traffic);
-        if k > 0 && calls[k] {
-            e.stands[k] = d.stop.max(0.0);
-        }
     }
     Some(e)
 }
@@ -238,23 +268,81 @@ fn bend(l: &super::network::Lane, s: f64) -> f64 {
 
 /// Which stops a bus calls at, by how the profile has them served: not at one it drives past
 /// (2), or one it only waits at when it is early (3).
-pub fn calls(n: usize, p: &omsi_timetable::TripProfile) -> Vec<bool> {
+pub fn calls(n: usize, p: &TripProfile) -> Vec<bool> {
     (0..n).map(|i| !matches!(p.other_stopping.iter().find(|x| x.0 == i as i32).map(|x| x.1), Some(2 | 3))).collect()
 }
 
-/// Seconds as a profile's minutes, to the nearest quarter of a minute.
-pub fn minutes(s: f64) -> f32 {
-    ((s / 15.0).round() / 4.0).max(0.25) as f32
+/// Minutes to the nearest quarter.
+fn quarter(m: f64) -> f64 {
+    (m * 4.0).round() / 4.0
 }
 
-/// The profile's time and the time at each stop set to the estimate.
-pub fn fix_times(p: &mut omsi_timetable::TripProfile, e: &Estimate) {
-    let times = e.times();
+/// A trip's time as it is written: whole minutes, a quarter for each stop at the least.
+pub fn whole(minutes: f64, stops: usize) -> f64 {
+    minutes.round().max((stops.saturating_sub(1) as f64 / 4.0).ceil()).max(1.0)
+}
+
+/// The profile's time and the time at each stop set to the estimate, `by` times as long (a
+/// profile slower than the trip's first stays so). The trip is rounded to whole minutes, the stops
+/// to quarters, each later than the one before. How the stops are served stays; `wait`: a stop
+/// made a timed one. What rounding adds to the trip is stood off at the timed stop.
+pub fn fix_times(p: &mut TripProfile, e: &Estimate, by: f64, wait: Option<usize>) {
+    let times: Vec<f64> = e.times().iter().map(|t| t * by).collect();
     let n = times.len();
-    p.man_arr_time.clear();
-    p.man_dep_time.clear();
-    for (i, t) in times.iter().enumerate().skip(1).take(n.saturating_sub(2)) {
-        p.man_dep_time.push((i as i32, (t * 100.0).round() / 100.0));
+    if n < 2 {
+        return;
     }
-    p.factor = (times.last().copied().unwrap_or(0.0) * 100.0).round() / 100.0;
+    let total = whole(times[n - 1], n);
+    let timed = wait.or_else(|| timed_stop(p)).filter(|k| *k > 0 && k + 1 < n);
+    let spare = (total - times[n - 1]).max(0.0);
+    let mut at: Vec<f64> = (0..n).map(|k| quarter(times[k] + if timed.is_some_and(|t| k >= t) { spare } else { 0.0 })).collect();
+    for k in 1..n {
+        at[k] = at[k].max(at[k - 1] + 0.25);
+    }
+    for k in 1..n {
+        at[k] = at[k].min(total - 0.25 * (n - 1 - k) as f64);
+    }
+    p.man_arr_time.clear();
+    p.man_dep_time = (1..n - 1).map(|k| (k as i32, at[k] as f32)).collect();
+    p.factor = total as f32;
+    if let Some(k) = wait.filter(|k| *k > 0 && k + 1 < n) {
+        // (there before it leaves, and never before it left the last stop)
+        let there = quarter(times[k] - e.stands[k] / 60.0).min(at[k] - 0.25).max(at[k - 1]);
+        p.man_arr_time.push((k as i32, there as f32));
+        p.other_stopping.retain(|x| x.0 != k as i32);
+        p.other_stopping.push((k as i32, 4));
+        p.other_stopping.sort_by_key(|x| x.0);
+    }
+}
+
+/// The stop a bus that is early waits at for its time, where the profile names one.
+pub fn timed_stop(p: &TripProfile) -> Option<usize> {
+    p.other_stopping.iter().find(|x| matches!(x.1, 3 | 4)).and_then(|x| usize::try_from(x.0).ok())
+}
+
+/// The shortest of a trip's profiles: the one an estimate is for, the others keep their ratio to it.
+pub fn shortest(profiles: &[TripProfile]) -> Option<&TripProfile> {
+    profiles.iter().filter(|p| p.factor > 0.0).min_by(|a, b| a.factor.total_cmp(&b.factor))
+}
+
+/// The estimate taken for a trip's profiles: at every stop, or only for the trip, the times fixed
+/// at its stops staying.
+pub fn take(profiles: &mut [TripProfile], e: &Estimate, stops: bool) {
+    if stops {
+        return fix_all(profiles, e, None);
+    }
+    let Some(short) = shortest(profiles).map(|p| p.factor as f64) else { return };
+    for p in profiles {
+        let by = if p.factor > 0.0 { p.factor as f64 / short } else { 1.0 };
+        super::profile::set_total(p, e.legs.len() + 1, whole(e.total() / 60.0 * by, 0) as f32);
+    }
+}
+
+/// All profiles of a trip set to the estimate, each as much longer than the shortest as it was.
+pub fn fix_all(profiles: &mut [TripProfile], e: &Estimate, wait: Option<usize>) {
+    let Some(short) = shortest(profiles).map(|p| p.factor as f64) else { return };
+    for p in profiles {
+        let by = if p.factor > 0.0 { p.factor as f64 / short } else { 1.0 };
+        fix_times(p, e, by, wait);
+    }
 }

@@ -7,6 +7,18 @@ version from this file.
 ## Unreleased
 
 ### Added
+- **Waypoints that stay**: a waypoint clicked for a trip is kept with the map (`openMapper
+  waypoints.json` in its TTData, which OMSI does not read), shown in the view and listed under its
+  stop. Only the piece between the two stops round it is found anew, over the exact lane clicked;
+  taken out again, the trip has its old track back. A way against a lane's direction or over lanes
+  that do not join is not driven: the panel names the path that is in the way.
+- **Straighten**: the shortest way allowed between two stops is shown with the metres it saves, and
+  made once confirmed. **Detours...** lists where the map's trips drive further than that.
+- **Try new times...**: what the trips of a trip, a line or the whole map would take, beside the
+  times the map has, at your own pace and at an AI bus's. It warns of departures a bus would be late
+  for, suggests stops to wait at and counts the buses a line needs. Nothing changes until applied.
+- **Whether stop edits change the destination sign** is chosen in the trip's panel: never, only where
+  it showed the last stop's name, or always when a stop is picked on the map.
 - **Create Roadmap** (OMSI classic, the Tile panel): the pictures of the map from above, for each tile
   and for the whole map, drawn as OMSI's own editor draws them.
 - **A trip's time reckoned from its way**: the bus is driven along the trip's own track by the
@@ -28,6 +40,14 @@ version from this file.
   out, or kept, as you like.
 
 ### Changed
+- **A trip's panel has two pages, Stops and Track**, each with its buttons at the top and a list that
+  scrolls below them. A stop takes one line; its passengers and other lines are written out when
+  switched on, and told when the mouse rests on it. The track's list has the stops between its paths.
+- **Stops lying on one spot**: the one of the trip's own line is on top and is what a click takes, the
+  others are folded into a row below it. A roof or bridge over the stops no longer moves the click.
+- **The estimate of a trip's time** counts a pace and the people who board at each stop.
+- **Traffic rules: a click takes the nearest road with a lane for cars**; kerbs, footways and other
+  splines beside it are looked past.
 - **Sign parts a script switches on by the object's labels are drawn**: a stop sign's second plate,
   set in the script's `{frame}`, was left out of the view. Parts switched by anything else (a
   shop's sign by the hour) stay left out.

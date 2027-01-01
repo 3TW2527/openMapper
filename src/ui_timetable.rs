@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use egui::{Color32, RichText, Vec2};
 use glam::DVec3;
@@ -24,6 +25,8 @@ use crate::ui::Action;
 use crate::theme::pal;
 
 mod times;
+mod trial;
+mod detours;
 mod share;
 mod stoplist;
 mod trips;
@@ -46,6 +49,10 @@ struct MapStop {
     kind: crate::stops::StopKind,
     /// Its people.
     people: crate::stops::StopSettings,
+    /// Which way it points (degrees).
+    heading: f64,
+    /// The stop that stands for all on its spot (see [`stoplist::same_spot`]).
+    spot: i64,
 }
 
 /// Which part of a trip is shown: OMSI classic has its track beside the view and its times in
@@ -63,7 +70,7 @@ enum Part {
 pub struct TimetableUi {
     pub open: bool,
     files: Files,
-    net: Option<Network>,
+    net: Option<Arc<Network>>,
     net_key: u64,
     net_built: Option<std::time::Instant>,
     stops: Vec<MapStop>,
@@ -124,6 +131,13 @@ pub struct TimetableUi {
     part: Part,
     /// The path under the cursor.
     under: way::Under,
+    /// What the last click with Waypoint did, and a piece straightened that waits for a yes.
+    clicked: Option<via::Clicked>,
+    straight: Option<via::Straight>,
+    /// Why the last way asked for cannot be driven.
+    blocked: Option<via::Blocked>,
+    /// The map's detours, listed in a window of their own.
+    detours: detours::Detours,
     /// Before the last click: the way, where it was edited, and the paths that lay there.
     others: Option<(Vec<usize>, Option<way::After>, Vec<usize>)>,
     /// The way's length before the last edit and after it (m).
@@ -139,8 +153,10 @@ pub struct TimetableUi {
     trip_filter: String,
     /// The trip's time profile shown (its place in the list).
     profile: usize,
-    /// How the bus is driven that a trip's time is reckoned with.
-    driving: timetable::estimate::Driving,
+    /// How times are reckoned (None: not read from the user's settings yet; kept there).
+    pub trial: Option<timetable::retime::Trial>,
+    /// New times tried for many trips.
+    trying: trial::Trying,
     /// The trip's time is scrolled into sight (`OPENMAPPER_TIMETABLE=<line>:times`).
     see_times: bool,
     /// Whether an edit is for all trips of a track is asked (see [`share`]).
@@ -148,9 +164,16 @@ pub struct TimetableUi {
     /// The trip whose edits are for all trips of its track, while it is the one shown.
     for_all: Option<String>,
     ask_now: bool,
-    /// Labels at the stops switched off: the people there, the other lines.
-    hide_people: bool,
-    hide_lines: bool,
+    /// Told at the stops, in the list and the view, when switched on: the people there, the other
+    /// lines.
+    show_people: bool,
+    show_lines: bool,
+    /// The page of the trip open: its stops or its track.
+    page: Page,
+    /// The trip's stops as last listed: how many, and the last one.
+    listed: Option<(String, usize, Option<i64>)>,
+    /// Where the panel on the right begins, and how high it is.
+    room: Option<(f32, f32)>,
     /// New trips are saved as type 2 (None: not read from the settings yet).
     pub new_typ2: Option<bool>,
     /// How stop edits change the destination sign (None: not read from the settings yet).
@@ -159,11 +182,34 @@ pub struct TimetableUi {
     lines_at: HashMap<i64, Vec<String>>,
     lines_read: Option<std::time::Instant>,
     /// Where the labels lie in the view (the last drawn on top).
-    label_rects: Vec<(egui::Rect, i64)>,
+    label_rects: Vec<(egui::Rect, stoplist::Under)>,
+    /// The spot whose stops are all listed in the view.
+    spot_open: Option<i64>,
     /// Where the pointer is.
     pointer: Option<egui::Pos2>,
     /// To be told in the window.
     notes: Vec<String>,
+}
+
+/// The most height messages take above a list (pt); more of them scroll.
+const MESSAGES: f32 = 150.0;
+
+/// A field's text, or a dash.
+fn some(s: &str) -> &str {
+    if s.trim().is_empty() { "–" } else { s.trim() }
+}
+
+/// The first `n` characters of a text, and that it goes on.
+fn shortened(s: &str, n: usize) -> String {
+    if s.chars().count() <= n { s.into() } else { format!("{}…", s.chars().take(n).collect::<String>().trim_end()) }
+}
+
+/// What is shown of a trip beside the map: one at a time, each with its buttons at the top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Stops,
+    Track,
 }
 
 /// How far editing a trip's stops changes its destination sign.
@@ -209,21 +255,77 @@ fn lower(s: &str) -> String {
     s.to_lowercase()
 }
 
-/// What trip `name` drives on: as set here, else as its saved way does (None: as its stops
-/// say).
-fn ways_for(set: &HashMap<String, Ways>, doc: &Document, net: &Network, name: &str) -> Option<Ways> {
-    set.get(&lower(name)).copied().or_else(|| route::ways_of(&doc.timetable, name, net, &doc.order))
+/// The timetable and what its ways are found with.
+struct Map<'a> {
+    tt: &'a Timetable,
+    order: &'a [TileKey],
+    left_hand: bool,
 }
 
-/// The way of trip `name` through its stops at `pos`: along the track it was read with where it
-/// has one (unless it was set here to drive on the other kind of way), else along the roads.
-fn found(set: &HashMap<String, Ways>, doc: &Document, net: &Network, name: &str, pos: &[Option<DVec3>]) -> Route {
-    let left = doc.global.left_hand_traffic;
-    let ways = ways_for(set, doc, net, name);
-    if let Some(r) = timetable::kept::way(net, &doc.timetable, name, &doc.order, pos, left).filter(|r| ways.is_none() || r.ways == ways) {
-        return r;
+impl<'a> Map<'a> {
+    fn of(doc: &'a Document) -> Map<'a> {
+        Map { tt: &doc.timetable, order: &doc.order, left_hand: doc.global.left_hand_traffic }
     }
-    route::find_via(net, pos, left, ways, &timetable::via::lanes(net, &doc.timetable.vias(name)))
+
+    /// What trip `name` drives on: as set here, else as its saved way does (None: as its stops
+    /// say).
+    fn ways(&self, set: &HashMap<String, Ways>, net: &Network, name: &str) -> Option<Ways> {
+        set.get(&lower(name)).copied().or_else(|| route::ways_of(self.tt, name, net, self.order))
+    }
+
+    /// The way of trip `name` through its stops at `pos`: over its waypoints, along the track it
+    /// was read with where it has one (unless it was set here to drive on the other kind of way),
+    /// else along the roads.
+    fn found(&self, set: &HashMap<String, Ways>, net: &Network, name: &str, pos: &[Option<DVec3>]) -> Route {
+        let ways = self.ways(set, net, name);
+        if let Some(r) = timetable::via::way(net, self.tt, name, self.order, pos, self.left_hand, ways) {
+            return r;
+        }
+        if let Some(r) = timetable::kept::way(net, self.tt, name, self.order, pos, self.left_hand).filter(|r| ways.is_none() || r.ways == ways) {
+            return r;
+        }
+        route::find_via(net, pos, self.left_hand, ways, &[])
+    }
+
+    /// The way of trip `name` as it is shown: `found_here`: found since the map was opened, else
+    /// as its file has it.
+    fn shown(&self, set: &HashMap<String, Ways>, net: &Network, name: &str, pos: &[Option<DVec3>], found_here: bool) -> Route {
+        let saved = || self.tt.track(name).and_then(|t| timetable::way::lanes_of_track(net, &t.entries, self.order).into_iter().collect::<Option<Vec<usize>>>());
+        let steered = !self.tt.vias(name).is_empty();
+        if self.tt.by_hand(name) && !steered {
+            return timetable::way::along(net, &saved().unwrap_or_default(), pos, self.left_hand);
+        }
+        if pos.len() < 2 {
+            return Route::default();
+        }
+        // (the way saved is shown, not one found anew: it may have been led another way)
+        if !(found_here || steered || self.tt.authored(name)) {
+            let r = saved().filter(|l| !l.is_empty() && timetable::way::gaps(net, l).is_empty()).map(|l| Route { by_hand: false, ..timetable::way::along(net, &l, pos, self.left_hand) });
+            if let Some(r) = r.filter(|r| r.ok()) {
+                return r;
+            }
+        }
+        self.found(set, net, name, pos)
+    }
+}
+
+/// What finds the ways of trips off the window's thread: its own copy of all it needs.
+struct Finder {
+    net: Arc<Network>,
+    tt: Timetable,
+    order: Vec<TileKey>,
+    left_hand: bool,
+    ways: HashMap<String, Ways>,
+    routed: std::collections::HashSet<String>,
+    at: HashMap<i64, DVec3>,
+}
+
+impl Finder {
+    /// The way of a trip as it is shown.
+    fn way(&self, t: &Trip) -> Route {
+        let pos: Vec<Option<DVec3>> = t.stations.iter().map(|id| self.at.get(id).copied()).collect();
+        Map { tt: &self.tt, order: &self.order, left_hand: self.left_hand }.shown(&self.ways, &self.net, &t.name, &pos, self.routed.contains(&lower(&t.name)))
+    }
 }
 
 /// A trip's time (minutes): its first profile's.
@@ -293,6 +395,7 @@ impl TimetableUi {
     /// Nothing is picked in the view any more.
     fn stop_picking(&mut self) {
         self.picking = false;
+        self.spot_open = None;
         self.under = Default::default();
         if self.way_edit {
             self.edit_paths(false);
@@ -308,6 +411,9 @@ impl TimetableUi {
         self.holidays_open = tab == "holidays";
         self.see_times = tab == "times";
         self.ask_now = tab == "shared";
+        if tab == "try" {
+            self.trying.show();
+        }
     }
 
     /// The demo map's line (`OPENMAPPER_DEMO` with `OPENMAPPER_TIMETABLE`): stops on both
@@ -397,11 +503,14 @@ impl TimetableUi {
             .map(|&(tile, id, pos)| {
                 // (the strings of a stop on a spline are its attachment's)
                 let strings: &[String] = doc.object(tile, id).map(|o| o.extra.as_slice()).or_else(|| doc.tiles.get(&tile).and_then(|t| t.tile.spline_attachments.iter().find(|a| a.id == id)).map(|a| a.strings.as_slice())).unwrap_or(&[]);
-                MapStop { tile, id, pos, name: strings.first().cloned().unwrap_or_default(), kind: crate::stops::StopSettings::read(strings).kind, people: crate::stops::StopSettings::read(strings) }
+                // (one hung on another object turns with it)
+                let heading = doc.object(tile, id).map(|o| o.rot[0] + o.parent_id.and_then(|p| doc.object(tile, p)).map_or(0.0, |p| p.rot[0])).or_else(|| doc.attachment(tile, id).map(|a| a.rot[0])).unwrap_or(0.0);
+                MapStop { tile, id, pos, heading, spot: id, name: strings.first().cloned().unwrap_or_default(), kind: crate::stops::StopSettings::read(strings).kind, people: crate::stops::StopSettings::read(strings) }
             })
             .collect();
         self.stops.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
-        self.net = Some(net);
+        stoplist::same_spot(&mut self.stops);
+        self.net = Some(Arc::new(net));
         self.net_key = key;
         self.net_built = Some(std::time::Instant::now());
         true
@@ -418,10 +527,20 @@ impl TimetableUi {
         }
         let names: Vec<String> = std::mem::take(&mut doc.timetable.reroute).into_iter().collect();
         for name in names {
-            let Some(net) = &self.net else { return };
-            let mut followed = Vec::new();
+            let Some(net) = self.net.clone() else { return };
+            let net = &*net;
             let Some(trip) = doc.timetable.trip(&name).cloned() else { continue };
-            if doc.timetable.by_hand(&name) {
+            let was = doc.timetable.track(&trip.name).map(|t| t.entries.clone());
+            let steered = !doc.timetable.vias(&name).is_empty();
+            // (its last waypoint taken out: it has what it had before the first)
+            if !steered && doc.timetable.put_back(&name) {
+                self.problems.remove(&name);
+                self.routed.remove(&name);
+                self.shown = None;
+                self.others_follow(doc, &trip.name, was);
+                continue;
+            }
+            if doc.timetable.by_hand(&name) && !steered {
                 // (paths picked by hand stay: the stops are found along them again)
                 if let Some(lanes) = way::saved_lanes(net, doc, &name) {
                     let r = way::keep_by_hand(net, &mut self.files, doc, &name, &lanes);
@@ -431,6 +550,7 @@ impl TimetableUi {
                         self.problems.insert(name.clone(), r.problems);
                     }
                 }
+                self.others_follow(doc, &trip.name, was);
                 continue;
             }
             if trip.stations.len() < 2 {
@@ -438,20 +558,19 @@ impl TimetableUi {
                 continue;
             }
             let pos: Vec<Option<DVec3>> = trip.stations.iter().map(|id| timetable::stop_world(doc, &mut self.files, *id)).collect();
-            let r = found(&self.ways, doc, net, &name, &pos);
-            if r.ok() {
+            let r = Map::of(doc).found(&self.ways, net, &name, &pos);
+            let ok = r.ok();
+            if ok {
                 let track = r.track(net, &doc.order);
                 let links = r.links(net, &doc.order, &trip.stations);
-                let was = doc.timetable.track(&trip.name).map(|t| t.entries.clone());
                 doc.timetable.set_route(&trip.name, track, links, r.placed());
-                followed.push((trip.name.clone(), was));
                 self.problems.remove(&name);
             } else {
                 self.problems.insert(name.clone(), r.problems.clone());
             }
             self.routed.insert(name, self.net_key);
-            for (trip, was) in followed {
-                self.others_follow(doc, &trip, was);
+            if ok {
+                self.others_follow(doc, &trip.name, was);
             }
         }
     }
@@ -509,15 +628,12 @@ impl TimetableUi {
                 crate::editor::disc(&mut x.overlay, cam, end + DVec3::Z * 0.5, w * 7.0, [1.0, 0.25, 0.2, 0.95]);
             }
             // its waypoints
-            if !r.by_hand {
-                for v in doc.timetable.vias(name) {
-                    let Some(l) = net.by_key.get(&v.path).and_then(|l| l.first()) else { continue };
-                    let pts = &net.lanes[*l].pts;
-                    for s in pts.windows(2) {
-                        crate::editor::line(&mut x.overlay, cam, s[0] + lift, s[1] + lift, w * 2.0, VIA);
-                    }
-                    crate::editor::disc(&mut x.overlay, cam, net.lanes[*l].point_at(net.lanes[*l].length() / 2.0) + DVec3::Z * 0.5, w * 6.0, VIA);
+            for v in doc.timetable.vias(name) {
+                let Some(l) = net.by_key.get(&v.path).and_then(|l| l.iter().find(|l| r.lanes.contains(l)).or(l.first())) else { continue };
+                for s in net.lanes[*l].pts.windows(2) {
+                    crate::editor::line(&mut x.overlay, cam, s[0] + lift, s[1] + lift, w * 2.0, VIA);
                 }
+                crate::editor::disc(&mut x.overlay, cam, net.lanes[*l].point_at(net.lanes[*l].length() / 2.0) + DVec3::Z * 0.5, w * 6.0, VIA);
             }
             let n = stations.len();
             for (i, id) in stations.iter().enumerate() {
@@ -532,7 +648,7 @@ impl TimetableUi {
                 crate::editor::disc(&mut x.overlay, cam, s.pos + DVec3::Z * 0.3, w * 5.0, c);
             }
         }
-        if self.way_edit {
+        if self.way_edit || self.straight.is_some() {
             self.overlay_paths(doc, net, cam, w, x);
         }
         // the stops that can be picked
@@ -551,7 +667,7 @@ impl TimetableUi {
         if self.map.as_ref() != Some(&dir) {
             // another map: start afresh
             let (open, want_line, want_trip, want_new, tours_tab, holidays_open) = (self.open, self.want_line.take(), self.want_trip.take(), self.want_new.take(), self.tours_tab, self.holidays_open);
-            *self = TimetableUi { side: self.side && (want_trip.is_some() || want_new.is_some()), open, want_line, want_trip, want_new, tours_tab, holidays_open, see_times: self.see_times, ask_now: self.ask_now, hide_people: self.hide_people, hide_lines: self.hide_lines, map: Some(dir), ..TimetableUi::new() };
+            *self = TimetableUi { side: self.side && (want_trip.is_some() || want_new.is_some()), open, want_line, want_trip, want_new, tours_tab, holidays_open, see_times: self.see_times, ask_now: self.ask_now, show_people: self.show_people, show_lines: self.show_lines, page: self.page, map: Some(dir), trial: self.trial, trying: self.trying.afresh(), ..TimetableUi::new() };
         }
         let side = self.beside(ed);
         // (OMSI classic: the window is for the timetable, stops and paths are picked beside it)
@@ -583,6 +699,9 @@ impl TimetableUi {
             self.all_trips = self.line.is_none();
             self.select_trip(Some(t));
             self.picking = std::mem::take(&mut self.want_pick);
+            if self.picking {
+                self.page = Page::Stops;
+            }
         }
         // (what it was before this frame's edits, for undo)
         let before = doc.timetable.clone();
@@ -598,6 +717,7 @@ impl TimetableUi {
             self.show_all_trips(&doc.timetable);
             self.trip_filter.clear();
             self.select_trip(Some(name));
+            self.open_page(if by_paths { Page::Track } else { Page::Stops });
             self.edit_paths(by_paths);
             self.picking = !by_paths;
         }
@@ -637,6 +757,8 @@ impl TimetableUi {
         self.shift = ed.shift_held;
         self.hover_path(ed);
         self.path_tip(ctx, ed);
+        self.detours_window(ctx, ed, actions);
+        self.trial_window(ctx, ed);
     }
 
     /// OMSI classic: the stops and the track of the trip chosen, in the panel on the right.
@@ -653,10 +775,13 @@ impl TimetableUi {
             self.side = false;
             return false;
         };
-        let (mut back, mut times) = (false, false);
+        // (the lists fill what is left of it: their buttons stay in sight above them)
+        self.room = Some((ui.cursor().top(), ui.clip_rect().height() - 30.0));
+        let (mut back, mut times, mut detours) = (false, false, false);
         ui.horizontal_wrapped(|ui| {
             back = ui.button(icons::labelled(Icon::Undo, tr("All trips and tracks", "Все рейсы и пути"))).clicked();
             times = ui.button(icons::labelled(Icon::Schedule, tr("Times and tours…", "Время и выходы…"))).on_hover_text(tr("The timetable's window, on this trip", "Окно расписания на этом рейсе")).clicked();
+            detours = self.detours_button(ui);
         });
         if back {
             self.side = false;
@@ -667,11 +792,14 @@ impl TimetableUi {
         if times {
             self.open_trip(&trip);
         }
-        ui.separator();
+        if detours {
+            self.detours.open = true;
+        }
         let Some(doc) = ed.doc.as_mut() else { return false };
         // (its edits are a step of their own to undo, as the window's are)
         let (before, ways) = (doc.timetable.clone(), self.ways.clone());
         self.trip_panel(ui, doc, &trip, Part::Track, &mut ed.toasts, actions);
+        self.room = None;
         self.hold_edits(doc, &before, ways);
         if !before.same_content(&doc.timetable) {
             ed.history.push_snapshot(tr("Edit timetable", "Правка расписания"), crate::history::Snapshot { timetable: Some(before), ..Default::default() });
@@ -705,16 +833,38 @@ impl TimetableUi {
         let Some(trip) = self.trip.clone() else { return };
         // (a label is its stop, however many stops lie on the spot)
         let label = self.pointer.and_then(|p| self.label_under(p));
+        if let Some(stoplist::Under::Spot(spot)) = label {
+            self.spot_open = if self.spot_open == Some(spot) { None } else { Some(spot) };
+            return;
+        }
+        // (the mark under the cursor, before what the cursor meets on the way to it: a roof or a
+        // bridge over the stops is not where they stand)
+        let mark = ed.aim.and_then(|ray| stoplist::mark_under(&self.stops, ray));
         let hit = match hit {
-            _ if label.is_some() => label,
+            _ if label.is_some() => label.map(|l| l.id()),
+            _ if mark.is_some() => mark,
             Some(Sel::Object(_, id) | Sel::Attached(_, id)) if self.stops.iter().any(|s| s.id == id) => Some(id),
             _ => at.and_then(|p| {
                 self.stops.iter().map(|s| (s.id, (s.pos - p).truncate().length())).filter(|(_, d)| *d < PICK_REACH).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id)
             }),
         };
+        let open = self.spot_open.take();
         let Some(id) = hit else {
+            if open.is_some() {
+                return;
+            }
             ed.toast(tr("No bus stop there: click one of the orange marks", "Здесь нет остановки: кликните по оранжевой метке"));
             return;
+        };
+        // (the stop itself clicked: its line's, where several stand there, and none unasked)
+        let id = match ed.doc.as_ref().filter(|_| label.is_none()).map(|d| self.own_of_spot(&d.timetable, &trip, id)) {
+            Some(Err(spot)) => {
+                self.spot_open = Some(spot);
+                ed.toast(tr("Several stops stand there, none of them this line's alone: click the one you want in the list", "Здесь стоит несколько остановок, и ни одна не принадлежит только этой линии: выберите нужную в списке"));
+                return;
+            }
+            Some(Ok(own)) => own,
+            None => id,
         };
         let Some(doc) = ed.doc.as_mut() else { return };
         let terminus = self.stop_name(&doc.timetable, id);
@@ -741,30 +891,35 @@ impl TimetableUi {
         };
         let vias = doc.timetable.vias(&trip.name);
         // (found here, else as its file has it)
-        let found_here = self.routed.contains_key(&lower(&trip.name)) || !vias.is_empty();
+        let found_here = self.routed.contains_key(&lower(&trip.name));
         let state = shown_key(self.net_key, &vias, found_here);
+        // (a way picked by hand is as saved, read again every frame, being cheap)
+        let by_hand = doc.timetable.by_hand(&trip.name) && vias.is_empty();
         if let Some((n, s, k, _)) = &self.shown {
-            if n == &trip.name && s == &trip.stations && *k == state && !doc.timetable.by_hand(&trip.name) {
+            if n == &trip.name && s == &trip.stations && *k == state && !by_hand {
                 return;
             }
         }
-        let pos: Vec<Option<DVec3>> = trip.stations.iter().map(|id| self.stops.iter().find(|s| s.id == *id).map(|s| s.pos)).collect();
-        // (a way picked by hand: as saved, read again every frame, being cheap)
-        if doc.timetable.by_hand(&trip.name) {
-            let lanes = way::saved_lanes(net, doc, &trip.name).unwrap_or_default();
-            let r = crate::timetable::way::along(net, &lanes, &pos, doc.global.left_hand_traffic);
-            self.shown = Some((trip.name.clone(), trip.stations.clone(), state, r));
-            return;
-        }
-        // (the way saved is shown, not one found anew: it may have been led another way)
-        let saved = if found_here || pos.len() < 2 || doc.timetable.authored(&trip.name) { None } else { way::saved_lanes(net, doc, &trip.name) };
-        let saved = saved.filter(|l| !l.is_empty() && crate::timetable::way::gaps(net, l).is_empty()).map(|l| Route { by_hand: false, ..crate::timetable::way::along(net, &l, &pos, doc.global.left_hand_traffic) }).filter(|r| r.ok());
-        if let Some(r) = saved {
-            self.shown = Some((trip.name.clone(), trip.stations.clone(), state, r));
-            return;
-        }
-        let r = if pos.len() >= 2 { found(&self.ways, doc, net, &trip.name, &pos) } else { Route::default() };
+        let pos = self.stands(&trip.stations);
+        let r = Map::of(doc).shown(&self.ways, net, &trip.name, &pos, found_here);
         self.shown = Some((trip.name.clone(), trip.stations.clone(), state, r));
+    }
+
+    fn finder(&self, doc: &Document) -> Option<Finder> {
+        Some(Finder {
+            net: self.net.clone()?,
+            tt: doc.timetable.clone(),
+            order: doc.order.clone(),
+            left_hand: doc.global.left_hand_traffic,
+            ways: self.ways.clone(),
+            routed: self.routed.keys().cloned().collect(),
+            at: self.stops.iter().map(|s| (s.id, s.pos)).collect(),
+        })
+    }
+
+    /// Where stops stand on the map.
+    fn stands(&self, stations: &[i64]) -> Vec<Option<DVec3>> {
+        stations.iter().map(|id| self.stops.iter().find(|s| s.id == *id).map(|s| s.pos)).collect()
     }
 
     fn contents(&mut self, ui: &mut egui::Ui, ed: &mut Editor, actions: &mut Vec<Action>) {
@@ -776,6 +931,14 @@ impl TimetableUi {
         if self.stops.len() < 2 {
             ui.label(RichText::new(tr("A line needs at least two bus stops on the map: place them with Game logic > Bus stops, beside a road.", "Линии нужны хотя бы две остановки на карте: поставьте их через Служебное > Остановки, рядом с дорогой.")).color(pal().warn));
         }
+        ui.horizontal(|ui| {
+            if self.detours_button(ui) {
+                self.detours.open = true;
+            }
+            if ui.button(icons::labelled(Icon::Schedule, tr("Try new times…", "Примерить новые времена…"))).on_hover_text(tr("Trip times reckoned for a trip, a line or the whole map, shown beside those the map has. Nothing changes until you apply them", "Времена рейсов для рейса, линии или всей карты, рядом с теми, что есть. Ничего не меняется, пока вы их не примените")).clicked() {
+                self.trying.show();
+            }
+        });
         ui.horizontal_top(|ui| {
             // the lines
             ui.vertical(|ui| {
@@ -840,6 +1003,9 @@ impl TimetableUi {
         self.for_all = None;
         self.picking = false;
         self.edit_paths(false);
+        self.way_keep = false;
+        self.spot_open = None;
+        (self.straight, self.blocked) = (None, None);
         self.profile = 0;
     }
 
@@ -992,14 +1158,42 @@ impl TimetableUi {
         });
         let Some(name) = self.trip.clone() else { return };
         let Some(t) = tt.trip(&name).cloned() else { return };
+        if part == Part::Times {
+            self.sign_row(ui, tt, &name, &t);
+        } else {
+            // (folded: what is set once per trip, the map's work is below it)
+            let typ = if tt.on_track(&name) { tr("type 1", "тип 1") } else { tr("type 2", "тип 2") };
+            let text = format!("{}: {} · {} · {typ}", tr("Sign, line, type", "Табличка, линия, тип"), shortened(some(&t.terminus), 22), some(&t.line));
+            egui::CollapsingHeader::new(text).id_salt(("tt trip fields", lower(&name))).default_open(t.line.trim().is_empty()).show(ui, |ui| {
+                self.sign_row(ui, tt, &name, &t);
+                self.ways_row(ui, tt, &name);
+                self.typ_row(ui, tt, &name);
+            });
+        }
+        if !t.stations_legacy.is_empty() {
+            ui.label(RichText::new(tr("The stops in this trip's file can't be made out: they are kept as they are.", "Остановки в файле этого рейса не разобрать: они остаются как есть.")).color(pal().text_dim));
+            return;
+        }
+        if part != Part::Times {
+            self.track_part(ui, doc, &name, actions);
+        } else if ui.button(icons::labelled(Icon::Route, tr("Stops and track (panel on the right)", "Остановки и путь (панель справа)"))).on_hover_text(tr("The stops the trip calls at and the paths it drives", "Остановки рейса и пути, по которым он едет")).clicked() {
+            actions.push(Action::ClassicTrip(name.clone()));
+        }
+        if part != Part::Track {
+            self.times_part(ui, doc, &name);
+        }
+    }
+
+    /// The trip's sign and line.
+    fn sign_row(&mut self, ui: &mut egui::Ui, tt: &mut Timetable, name: &str, t: &omsi_timetable::Trip) {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("Destination sign", "Табличка"));
             let mut term = t.terminus.clone();
             if ui.add(egui::TextEdit::singleline(&mut term).desired_width(160.0)).changed() {
-                if let Some(tm) = tt.trip_mut(&name) {
+                if let Some(tm) = tt.trip_mut(name) {
                     tm.terminus = term;
                 }
-                tt.touch_trip(&name);
+                tt.touch_trip(name);
             }
             ui.label(tr("Stop edits", "Правка остановок")).on_hover_text(tr("Whether adding, moving or removing stops changes the destination sign; the same for every trip, and kept when the editor is closed", "Меняют ли табличку добавление, перестановка и удаление остановок; одно для всех рейсов, сохраняется после закрытия редактора"));
             let mut follow = self.sign_follow.unwrap_or_default();
@@ -1014,24 +1208,29 @@ impl TimetableUi {
             ui.label(tr("Line", "Линия")).on_hover_text(tr("The line number the trip shows; the line of this number lists it among its trips", "Номер линии, который показывает рейс; линия с этим номером показывает его среди своих рейсов"));
             let mut l = t.line.clone();
             if ui.add(egui::TextEdit::singleline(&mut l).desired_width(60.0)).changed() {
-                if let Some(tm) = tt.trip_mut(&name) {
+                if let Some(tm) = tt.trip_mut(name) {
                     tm.line = l;
                 }
-                tt.touch_trip(&name);
+                tt.touch_trip(name);
             }
         });
-        if !t.stations_legacy.is_empty() {
-            ui.label(RichText::new(tr("The stops in this trip's file can't be made out: they are kept as they are.", "Остановки в файле этого рейса не разобрать: они остаются как есть.")).color(pal().text_dim));
-            return;
-        }
-        if part != Part::Times {
-            self.track_part(ui, doc, &name, actions);
-        } else if ui.button(icons::labelled(Icon::Route, tr("Stops and track (panel on the right)", "Остановки и путь (панель справа)"))).on_hover_text(tr("The stops the trip calls at and the paths it drives", "Остановки рейса и пути, по которым он едет")).clicked() {
-            actions.push(Action::ClassicTrip(name.clone()));
-        }
-        if part != Part::Track {
-            self.times_part(ui, doc, &name);
-        }
+    }
+
+    /// What the trip drives on.
+    fn ways_row(&mut self, ui: &mut egui::Ui, tt: &mut Timetable, name: &str) {
+        // what it drives on: as set here, else as its way was found
+        let found = self.shown.as_ref().filter(|x| x.0 == name).and_then(|x| x.3.ways);
+        let ways = self.ways.get(&lower(name)).copied().or(found).unwrap_or(Ways::Road);
+        ui.horizontal(|ui| {
+            ui.label(tr("Drives on", "Ездит по")).on_hover_text(tr("Found from where its stops stand; set it for a tram whose stops stand by a road as well", "Определяется по тому, у чего стоят остановки; задайте сами для трамвая, если его остановки стоят и у дороги"));
+            for (w, label) in [(Ways::Road, tr("Roads (bus)", "Дорогам (автобус)")), (Ways::Rail, tr("Tracks (tram, train)", "Рельсам (трамвай, поезд)"))] {
+                if ui.selectable_label(ways == w, label).clicked() && ways != w {
+                    self.ways.insert(lower(name), w);
+                    tt.touch_route(name);
+                    self.shown = None;
+                }
+            }
+        });
     }
 
     /// A trip just made: of the type chosen for new ones.
@@ -1061,35 +1260,54 @@ impl TimetableUi {
                 self.new_typ2 = Some(if same { !own } else { own });
             }
         });
-        if self.problems.contains_key(&lower(name)) && tt.on_track(name) && tt.trip(name).is_some_and(|t| t.stations.len() >= 2) {
-            ui.label(RichText::new(tr("No complete way through the stops yet: saved now, the game has no route for this trip.", "Полного пути через остановки пока нет: если сохранить сейчас, у рейса в игре не будет маршрута.")).color(pal().warn));
-        }
     }
 
-    /// A trip's stops and its way.
+    /// A trip's stops and its way, a page each.
     fn track_part(&mut self, ui: &mut egui::Ui, doc: &mut Document, name: &str, actions: &mut Vec<Action>) {
         let name = name.to_string();
         let tt = &mut doc.timetable;
         let Some(t) = tt.trip(&name).cloned() else { return };
-        // what it drives on: as set here, else as its way was found
-        let found = self.shown.as_ref().filter(|x| x.0 == name).and_then(|x| x.3.ways);
-        let ways = self.ways.get(&lower(&name)).copied().or(found).unwrap_or(Ways::Road);
-        ui.horizontal(|ui| {
-            ui.label(tr("Drives on", "Ездит по")).on_hover_text(tr("Found from where its stops stand; set it for a tram whose stops stand by a road as well", "Определяется по тому, у чего стоят остановки; задайте сами для трамвая, если его остановки стоят и у дороги"));
-            for (w, label) in [(Ways::Road, tr("Roads (bus)", "Дорогам (автобус)")), (Ways::Rail, tr("Tracks (tram, train)", "Рельсам (трамвай, поезд)"))] {
-                if ui.selectable_label(ways == w, label).clicked() && ways != w {
-                    self.ways.insert(lower(&name), w);
-                    tt.touch_route(&name);
-                    self.shown = None;
+        self.route_state(ui, tt, &name, &t.stations);
+        ui.add_space(4.0);
+        // the two pages: what a click on the map does belongs to the one open
+        let paths = self.way_lanes(doc, &name).len();
+        let mut page = self.page;
+        ui.columns(2, |c| {
+            for (ui, p, icon, text) in [
+                (0, Page::Stops, Icon::Bus, format!("{} ({})", tr("Stops", "Остановки"), t.stations.len())),
+                (1, Page::Track, Icon::Route, format!("{} ({paths} {})", tr("Track", "Путь"), tr("paths", "путей"))),
+            ] {
+                let ui = &mut c[ui];
+                if ui.add_sized([ui.available_width(), 28.0], egui::Button::new(icons::labelled(icon, &text)).selected(self.page == p)).clicked() {
+                    page = p;
                 }
             }
         });
-
-        self.typ_row(ui, tt, &name);
-
-        // the stops
+        self.open_page(page);
         ui.add_space(4.0);
-        let mut order = self.stop_rows(ui, tt, &name, actions);
+        match self.page {
+            Page::Stops => self.stops_page(ui, doc, &name, &t, actions),
+            Page::Track => self.way_section(ui, doc, &name, actions),
+        }
+    }
+
+    /// The stops or the track shown. What the other one's clicks on the map did ends.
+    fn open_page(&mut self, page: Page) {
+        if self.page != page {
+            self.stop_picking();
+            self.page = page;
+        }
+    }
+
+    /// How high a list may be that ends the panel: down to its end, never too low to use.
+    fn room_left(&self, ui: &egui::Ui) -> f32 {
+        self.room.map_or(320.0, |(top, high)| (high - (ui.cursor().top() - top)).max(180.0))
+    }
+
+    /// The trip's stops: picked on the map or added above them, then the list.
+    fn stops_page(&mut self, ui: &mut egui::Ui, doc: &mut Document, name: &str, t: &omsi_timetable::Trip, actions: &mut Vec<Action>) {
+        let name = name.to_string();
+        let mut add = None;
         ui.horizontal_wrapped(|ui| {
             let label = if self.picking { tr("Done picking", "Готово") } else { tr("Pick stops on the map", "Выбрать на карте") };
             if ui.add(egui::Button::selectable(self.picking, icons::labelled(Icon::Select, label))).on_hover_text(tr("Click the stops in the view one after the other, in the order the bus calls at them", "Кликайте остановки в окне карты одну за другой, в том порядке, в каком их проезжает автобус")).clicked() {
@@ -1098,27 +1316,31 @@ impl TimetableUi {
                     self.edit_paths(false);
                 }
             }
-            let mut add = None;
             egui::ComboBox::from_id_salt("tt add stop").selected_text(tr("Add stop…", "Добавить…")).width(150.0).height(320.0).show_ui(ui, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.stop_filter).hint_text(tr("Search", "Поиск")).desired_width(170.0));
                 let f = self.stop_filter.to_lowercase();
                 for s in self.stops.iter().filter(|s| f.is_empty() || s.name.to_lowercase().contains(&f)) {
-                    let told = self.told(s, &t.line).join(" · ");
+                    let told = self.told_whole(s, &t.line).join(" · ");
                     let told = if told.is_empty() { told } else { format!("  ·  {told}") };
                     if ui.selectable_label(false, format!("{}  ·  {}{told}", s.name, s.id)).clicked() {
                         add = Some(s.id);
                     }
                 }
             });
-            if let Some(id) = add {
-                order.get_or_insert_with(|| stoplist::Order::of(&t.stations)).push(id);
-            }
         });
         if self.picking {
             ui.label(RichText::new(tr("Click stops on the map (they are marked orange)…", "Кликайте остановки на карте (отмечены оранжевым)…")).color(pal().accent));
         }
-        let stations = order.as_ref().map(|o| o.stations.clone()).unwrap_or_else(|| t.stations.clone());
+        self.label_switches(ui);
+        ui.separator();
+        // the stops, all there is room for
+        let mut order = egui::ScrollArea::vertical().id_salt(("tt stop list", lower(&name))).max_height(self.room_left(ui)).auto_shrink([false, true]).show(ui, |ui| self.stop_rows(ui, doc, &name, actions)).inner;
+        if let Some(id) = add {
+            order.get_or_insert_with(|| stoplist::Order::of(&t.stations)).push(id);
+        }
+        let tt = &mut doc.timetable;
         if let Some(order) = order {
+            let stations = order.stations.clone();
             let terminus = stations.last().map(|id| self.stop_name(tt, *id));
             let Some(tm) = tt.trip_mut(&name) else { return };
             // (the sign follows the last stop while it showed the last stop's name, unless
@@ -1155,9 +1377,11 @@ impl TimetableUi {
             tt.touch_route(&name);
         }
 
-        // the route
-        ui.add_space(4.0);
-        let shown = self.shown.as_ref().filter(|(n, s, _, _)| n == &name && s == &stations).map(|x| x.3.clone());
+    }
+
+    /// Whether the trip has a way, and what is wrong with it.
+    fn route_state(&self, ui: &mut egui::Ui, tt: &Timetable, name: &str, stations: &[i64]) {
+        let shown = self.shown.as_ref().filter(|(n, s, _, _)| n == name && s == stations).map(|x| x.3.clone());
         let shown = shown.as_ref();
         match shown {
             _ if stations.len() < 2 => {
@@ -1168,7 +1392,7 @@ impl TimetableUi {
             }
             Some(r) if r.ok() => {
                 let along = if r.ways == Some(Ways::Rail) { tr("km along the tracks (blue in the view)", "км по рельсам (синим на карте)") } else { tr("km along the roads (blue in the view)", "км по дорогам (синим на карте)") };
-                let what = if r.by_hand { tr("Way picked by hand:", "Путь выбран вручную:") } else if tt.on_own_track(&name) { tr("Its own track:", "Свой путь:") } else { tr("Route found:", "Путь найден:") };
+                let what = if r.by_hand { tr("Way picked by hand:", "Путь выбран вручную:") } else if tt.on_own_track(name) { tr("Its own track:", "Свой путь:") } else { tr("Route found:", "Путь найден:") };
                 ui.label(RichText::new(format!("{} {:.2} {}", what, r.length() / 1000.0, along)).color(pal().ok));
                 for &leg in &r.against {
                     let name_of = |i: usize| stations.get(i).map(|id| self.stop_name(tt, *id)).unwrap_or_default();
@@ -1177,6 +1401,8 @@ impl TimetableUi {
                 }
             }
             Some(r) => {
+                // (many of them scroll: the buttons stay in sight)
+                egui::ScrollArea::vertical().id_salt("tt way problems").max_height(MESSAGES).auto_shrink([false, true]).show(ui, |ui| {
                 let rail = r.ways == Some(Ways::Rail);
                 for p in &r.problems {
                     let name_of = |i: usize| stations.get(i).map(|id| self.stop_name(tt, *id)).unwrap_or_default();
@@ -1190,11 +1416,12 @@ impl TimetableUi {
                     };
                     ui.label(coloured(icons::labelled(Icon::Warning, &text), pal().warn)).on_hover_text(tr("The trip is saved, but its way is not until this is mended", "Рейс сохранится, а его путь: когда это будет исправлено"));
                 }
+                });
             }
         }
-
-        // the way, picked by hand or found
-        self.way_section(ui, doc, &name, actions);
+        if self.problems.contains_key(&lower(name)) && tt.on_track(name) && tt.trip(name).is_some_and(|t| t.stations.len() >= 2) {
+            ui.label(RichText::new(tr("No complete way through the stops yet: saved now, the game has no route for this trip.", "Полного пути через остановки пока нет: если сохранить сейчас, у рейса в игре не будет маршрута.")).color(pal().warn));
+        }
     }
 
     /// A trip's times, and how its stops are served.

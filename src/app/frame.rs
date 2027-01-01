@@ -389,6 +389,15 @@ impl App {
                 }
                 _ => {}
             }
+            // (how trip times are reckoned: the same way)
+            match self.tt.trial {
+                None => self.tt.trial = Some(self.prefs.trip_times),
+                Some(v) if v != self.prefs.trip_times && !ctx.input(|i| i.pointer.any_down()) => {
+                    self.prefs.trip_times = v;
+                    self.prefs.save();
+                }
+                _ => {}
+            }
             crate::ui_edit::paint_cut(&ctx, &self.ed, &self.cam, self.view);
             if let Some(a) = self.assets.as_mut() {
                 crate::ui_traffic_rules::paint(&ctx, &mut self.ed, a, &self.lib, &self.cam, self.view);

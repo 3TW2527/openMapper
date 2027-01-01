@@ -11,6 +11,8 @@ pub mod network;
 pub mod placed;
 pub mod profile;
 pub mod route;
+pub mod retime;
+pub mod steer;
 pub mod via;
 pub mod way;
 
@@ -65,8 +67,10 @@ pub struct Timetable {
     /// The trips read with their stops on a track, as their files had them (by lower-case
     /// name; see [`kept`]).
     kept: BTreeMap<String, kept::Kept>,
-    /// The trips' waypoints (by lower-case name), not saved: the way found by them is.
+    /// The trips' waypoints (by lower-case name), and what each had before its first one: taken
+    /// out again, the trip has that back. Kept beside the timetable's files (see [`via`]).
     via: BTreeMap<String, Vec<via::Via>>,
+    base: BTreeMap<String, std::sync::Arc<via::Base>>,
 }
 
 /// The line a track picked by hand carries in its header (text outside a `[keyword]` block,
@@ -98,6 +102,7 @@ impl Timetable {
             tt.put_read_trip(t);
         }
         tt.keep_tracks();
+        tt.load_vias(dir);
         tt
     }
 
@@ -109,6 +114,8 @@ impl Timetable {
     /// The trip's way as picked by hand (`track`, the station links between its stops along
     /// it, and where they lie on it), or (None) found along the roads again from now on.
     pub fn set_by_hand(&mut self, trip: &str, way: Option<(Vec<TrackEntry>, Vec<StnLink>, Vec<placed::Placed>)>) {
+        // (the way is this from now on, whatever waypoints led it before)
+        self.forget_vias(trip);
         match way {
             Some((track, links, placed)) => {
                 let own = self.track_of(trip).to_string();
@@ -165,6 +172,13 @@ impl Timetable {
         if own == self.on_track(name) || self.trip(name).is_none() {
             return;
         }
+        if !self.vias(name).is_empty() {
+            // (the way the waypoints led is kept as one picked by hand)
+            let track = self.track_of(name).to_string();
+            self.hand.insert(key(&track));
+            self.touch_track(&track);
+        }
+        self.forget_vias(name);
         if own {
             self.placed.insert(k, Vec::new());
         } else {
@@ -238,6 +252,7 @@ impl Timetable {
         self.car_removed = replaced.car_use.iter().map(|c| c.file.to_lowercase()).filter(|f| !have.contains(f)).chain(replaced.car_removed.iter().cloned()).filter(|f| !have.contains(f)).collect();
         self.car_changed = have;
         self.reroute.clear();
+        self.none_clean();
         self.mark();
     }
 
@@ -317,9 +332,7 @@ impl Timetable {
                 if self.by_hand(&t) {
                     self.hand.insert(key(&copy));
                 }
-                if let Some(v) = self.via.get(&key(&t)).cloned() {
-                    self.via.insert(key(&copy), v);
-                }
+                self.copy_vias(&t, &copy);
             } else {
                 self.reroute.insert(key(&copy));
             }
@@ -392,6 +405,7 @@ impl Timetable {
         }
         if shared {
             self.kept.entry(key(old)).or_insert_with(|| kept::Kept { marked: true, ..Default::default() }).track = Some(old.to_string());
+            self.base_drives(old, Some(old.to_string()));
         }
         self.trip_mut(old)?.name = new.to_string();
         // (a track of another name it drives stays that)
@@ -415,6 +429,10 @@ impl Timetable {
         if let Some(v) = self.via.remove(&key(old)) {
             self.via.insert(key(new), v);
         }
+        if let Some(b) = self.base.remove(&key(old)) {
+            self.base.insert(key(new), b);
+        }
+        self.none_clean();
         for l in &mut self.lines {
             let mut hit = false;
             for t in l.tours.iter_mut().flat_map(|t| t.trips.iter_mut()) {
@@ -460,7 +478,7 @@ impl Timetable {
         self.reroute.remove(&key(name));
         self.placed.remove(&key(name));
         self.kept.remove(&key(name));
-        self.via.remove(&key(name));
+        self.forget_vias(name);
         self.mark();
     }
 
@@ -469,6 +487,9 @@ impl Timetable {
     /// where the stops lie on the track (for a trip made here, which drives the track).
     pub fn set_route(&mut self, trip: &str, track: Vec<TrackEntry>, links: Vec<StnLink>, placed: Vec<placed::Placed>) {
         let k = key(trip);
+        if self.base.contains_key(&k) && self.put_back(trip) {
+            return;
+        }
         // (one read from its file keeps the links as they are: it drives its track, and they
         // may be other trips' way)
         let authored = self.authored(trip);
@@ -521,11 +542,18 @@ impl Timetable {
             if theirs && self.links.iter().any(|x| x.from_id == l.from_id && x.to_id == l.to_id) {
                 continue;
             }
-            self.links.retain(|x| !(x.from_id == l.from_id && x.to_id == l.to_id));
-            self.links.push(l);
-            self.links_changed = true;
+            self.lay_link(l);
         }
         self.mark();
+    }
+
+    /// A station link in place of the one between its stops, or at the end of the list.
+    fn lay_link(&mut self, l: StnLink) {
+        let at = self.links.iter().position(|x| x.from_id == l.from_id && x.to_id == l.to_id);
+        self.links.retain(|x| !(x.from_id == l.from_id && x.to_id == l.to_id));
+        let at = at.unwrap_or(self.links.len()).min(self.links.len());
+        self.links.insert(at, l);
+        self.links_changed = true;
     }
 
     /// The stop list brought in line with the map's stop objects (`stop_entries`): names and
@@ -582,6 +610,7 @@ impl Timetable {
         }
         let old = std::mem::take(&mut self.order);
         self.renumber_kept(|i| renumbered(&old, i, order));
+        self.renumber_vias(|i| renumbered(&old, i, order));
         self.order = old;
         let map = |i: f64| renumbered(&self.order, i, order);
         for l in &mut self.links {
@@ -731,6 +760,7 @@ pub fn plan(tt: &mut Timetable, map_dir: &Path, order: &[TileKey]) -> Vec<Op> {
         let p = find_file(map_dir, "holidays.txt").unwrap_or_else(|| map_dir.join("Holidays.txt"));
         ops.push(Op::Write(p, encode(&holidays_text(&tt.calendar))));
     }
+    ops.extend(via::plan(tt, &dir));
     ops.extend(caruse::plan(tt, map_dir));
     ops
 }
@@ -761,6 +791,7 @@ impl Timetable {
     /// Bring the tile indices in line with the map's tile list here, where `plan` would on the
     /// copy a background save writes from: this timetable must end up the same as the files.
     pub(crate) fn follow_order(&mut self, order: &[TileKey]) {
+        self.none_clean();
         let held = !(self.stops.is_empty() && self.links.is_empty() && self.tracks.is_empty());
         if held && !self.order.is_empty() && self.order != order {
             self.renumber_tiles(order);
@@ -778,6 +809,7 @@ pub fn saved(tt: &mut Timetable) {
     tt.stops_changed = false;
     tt.links_changed = false;
     tt.calendar_changed = false;
+    tt.none_clean();
     caruse::saved(tt);
     tt.dirty = false;
 }
@@ -1072,3 +1104,7 @@ pub fn clock(minutes: f32) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod retime_tests;
+#[cfg(test)]
+mod steer_tests;

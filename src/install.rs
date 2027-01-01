@@ -109,6 +109,9 @@ pub struct Prefs {
     /// How editing a trip's stops changes its destination sign.
     #[serde(default)]
     pub sign_follow: crate::ui_timetable::SignFollow,
+    /// How trip times are reckoned.
+    #[serde(default)]
+    pub trip_times: crate::timetable::retime::Trial,
     /// The catalogue and the models are not read in again by themselves when files of the
     /// content folder or the installation change.
     #[serde(default)]

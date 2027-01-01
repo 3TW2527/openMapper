@@ -10,7 +10,24 @@ fn standard(minutes: f32) -> omsi_timetable::TripProfile {
     omsi_timetable::TripProfile { name: "standard".into(), factor: minutes, ..Default::default() }
 }
 
+/// The pace and the time at a stop, for the trip's estimate and the trial of many.
+pub(super) fn driving_fields(ui: &mut egui::Ui, d: &mut crate::timetable::estimate::Driving) {
+    ui.label(tr("Pace", "Темп")).on_hover_text(tr("The time between the stops against the one reckoned from limits, bends and lights: 0.76 is 76 %", "Время между остановками относительно рассчитанного по ограничениям, поворотам и светофорам: 0.76 это 76 %"));
+    ui.add(egui::DragValue::new(&mut d.pace).range(0.3..=2.0).speed(0.01).fixed_decimals(2));
+    ui.label(tr("At a stop", "На остановке"));
+    ui.add(egui::DragValue::new(&mut d.stop).range(0.0..=300.0).speed(0.5).max_decimals(1).suffix(tr(" s", " с")));
+    ui.label(tr("Each rider", "На пассажира")).on_hover_text(tr("How much longer the bus stands for each who boards", "Насколько дольше автобус стоит из-за каждого входящего"));
+    ui.add(egui::DragValue::new(&mut d.board).range(0.0..=60.0).speed(0.1).max_decimals(1).suffix(tr(" s", " с")));
+    ui.label(tr("Riders a stop", "Пассажиров на остановке")).on_hover_text(tr("How many board at each stop", "Сколько человек входит на каждой остановке"));
+    ui.add(egui::DragValue::new(&mut d.riders).range(0.0..=100.0).speed(0.1).max_decimals(1));
+}
+
 impl TimetableUi {
+    /// How times are reckoned (the user's settings, once they are read).
+    pub(super) fn trial(&self) -> crate::timetable::retime::Trial {
+        self.trial.unwrap_or_default()
+    }
+
     /// The trip's profiles, the one shown with its time from stop to stop (`legs`: the metres
     /// between the stops; `route`: the way, to reckon the time from).
     pub(super) fn times_section(&mut self, ui: &mut egui::Ui, tt: &mut Timetable, name: &str, stations: &[i64], legs: &[f64], route: Option<&Route>) {
@@ -54,7 +71,20 @@ impl TimetableUi {
                 profile::set_total(&mut p, n, m);
             }
         });
-        self.estimate_rows(ui, &mut p, n, route);
+        let calls = crate::timetable::estimate::calls(n, &p);
+        if let Some((e, stops)) = self.estimate_rows(ui, &calls, count > 1, route) {
+            let mut all = t.profiles.clone();
+            if all.is_empty() {
+                all.push(p.clone());
+            }
+            all[pi.min(t.profiles.len().saturating_sub(1))] = p;
+            crate::timetable::estimate::take(&mut all, &e, stops);
+            if let Some(tm) = tt.trip_mut(name) {
+                tm.profiles = all;
+                tt.touch_trip(name);
+            }
+            return;
+        }
         // from stop to stop
         if n >= 2 {
             let times = timetable::stop_times(n, legs, &p);
@@ -134,37 +164,42 @@ impl TimetableUi {
         }
     }
 
-    /// The time a bus needs for the way, what it is made of, and buttons to take it over.
-    fn estimate_rows(&mut self, ui: &mut egui::Ui, p: &mut omsi_timetable::TripProfile, n: usize, route: Option<&Route>) {
+    /// The time a bus needs for the way, what it is made of, and buttons to take it over: what is
+    /// taken, and whether at every stop.
+    fn estimate_rows(&mut self, ui: &mut egui::Ui, calls: &[bool], several: bool, route: Option<&Route>) -> Option<(crate::timetable::estimate::Estimate, bool)> {
         use crate::timetable::estimate;
-        let Some(e) = self.net.as_ref().zip(route).and_then(|(net, r)| estimate::estimate(net, r, &estimate::calls(n, p), &self.driving)) else { return };
+        let mut trial = self.trial();
+        let e = self.net.as_ref().zip(route).and_then(|(net, r)| estimate::estimate(net, r, calls, &trial.driving, None))?;
         let min = |s: f64| mmss((s / 60.0) as f32);
+        let mut take = None;
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(format!("{} {}", tr("Estimated:", "Расчётное:"), min(e.total()))).strong()).on_hover_text(tr("Driven along this trip's own way: by the speed limits, the bends, the stops it calls at and the traffic lights' programs", "По пути этого рейса: с учётом ограничений скорости, поворотов, остановок и программ светофоров"));
-            if ui.button(tr("Use for the trip", "Взять для рейса")).on_hover_text(tr("Only the trip's time; times fixed at stops stay", "Только время рейса; времена, закреплённые на остановках, остаются")).clicked() {
-                profile::set_total(p, n, estimate::minutes(e.total()));
+            ui.label(RichText::new(format!("{} {}", tr("Estimated:", "Расчётное:"), min(e.total()))).strong()).on_hover_text(tr("Driven along this trip's own way: by the speed limits, the bends, the stops it calls at and the traffic lights' programs, at the pace set below", "По пути этого рейса: с учётом ограничений скорости, поворотов, остановок и программ светофоров, в темпе, заданном ниже"));
+            let ratio = if several { tr("\nThe trip's other profiles change with it, each as much longer as it is now", "\nДругие профили рейса меняются вместе с ним, каждый настолько же длиннее, как сейчас") } else { "" };
+            if ui.button(tr("Use for the trip", "Взять для рейса")).on_hover_text(format!("{}{ratio}", tr("Only the trip's time, in whole minutes; times fixed at stops stay", "Только время рейса, в целых минутах; времена, закреплённые на остановках, остаются"))).clicked() {
+                take = Some(false);
             }
-            if ui.button(tr("Use at every stop", "Взять для каждой остановки")).on_hover_text(tr("The trip's time, and the time at each stop as the bus gets there", "Время рейса и время на каждой остановке по ходу автобуса")).clicked() {
-                estimate::fix_times(p, &e);
+            if ui.button(tr("Use at every stop", "Взять для каждой остановки")).on_hover_text(format!("{}{ratio}", tr("The trip's time, and the time at each stop as the bus gets there.\nIn openOMSI a bus that is early waits at every stop that has a time of its own: you would wait at each of them. AI buses are slower than these times and do not", "Время рейса и время на каждой остановке по ходу автобуса.\nВ openOMSI автобус, пришедший раньше, ждёт на каждой остановке с собственным временем: вы будете ждать на каждой. Автобусы ИИ медленнее этих времён и не ждут"))).clicked() {
+                take = Some(true);
             }
         });
         let parts = format!("{} {} · {} {} ({}) · {} {} · {} {}", tr("driving", "движение"), min(e.drive), tr("lights", "светофоры"), min(e.lights), e.light_count, tr("stops", "остановки"), min(e.stands.iter().sum()), tr("traffic", "помехи"), min(e.traffic));
         ui.label(RichText::new(parts).small().color(pal().text_dim));
         ui.horizontal_wrapped(|ui| {
-            let d = &mut self.driving;
+            let d = &mut trial.driving;
             ui.label(tr("Top speed", "Макс. скорость"));
             ui.add(egui::DragValue::new(&mut d.top).range(20.0..=120.0).speed(1.0).max_decimals(0).suffix(tr(" km/h", " км/ч")));
-            ui.label(tr("At a stop", "На остановке"));
-            ui.add(egui::DragValue::new(&mut d.stop).range(0.0..=300.0).speed(1.0).max_decimals(0).suffix(tr(" s", " с")));
             ui.label(tr("Traffic", "Помехи")).on_hover_text(tr("What other traffic adds to the driving time", "Насколько другой транспорт удлиняет движение"));
             let mut t = d.traffic * 100.0;
             if ui.add(egui::DragValue::new(&mut t).range(0.0..=200.0).speed(1.0).max_decimals(0).suffix(" %")).changed() {
                 d.traffic = t / 100.0;
             }
+            driving_fields(ui, d);
         });
+        self.trial = Some(trial);
         if self.see_times {
             ui.scroll_to_cursor(Some(egui::Align::Center));
         }
+        take.map(|stops| (e, stops))
     }
 
     /// How the bus serves each stop on this trip (`[profile_otherstopping]`, alike in all its

@@ -3,7 +3,7 @@ use glam::DVec3;
 use super::network::{Files, Network, PathKey};
 use super::*;
 
-fn omsi_root() -> Option<std::path::PathBuf> {
+pub(crate) fn omsi_root() -> Option<std::path::PathBuf> {
     let r = crate::install::find_omsi_root(&crate::install::Prefs::default());
     if r.is_none() {
         eprintln!("no OMSI 2 installation: skipped");
@@ -1019,25 +1019,40 @@ fn a_waypoint_needs_one_click_wherever_it_lies() {
     let (net, l) = two_lanes();
     let old: Vec<usize> = (1..=5).map(|i| l(i, 0)).collect();
     let whole = |v: &[usize]| way::gaps(&net, v).is_empty();
-    // the lane beside: what lies before it stays, and the way ends where it did
-    let e = way::over(&net, &old, l(3, 1), &[0, 4], false).unwrap();
-    assert!(e.lanes[..2] == old[..2] && e.lanes[e.at] == l(3, 1) && e.lanes.last() == old.last() && whole(&e.lanes), "{:?}", e.lanes);
-    // past the end, and before the start
-    let e = way::over(&net, &old[..2], l(5, 0), &[], false).unwrap();
+    // a way without stops: past the end, before the start, the first of a way
+    let e = way::over(&net, &old[..2], l(5, 0), &[]).unwrap();
     assert_eq!(e.lanes, old);
-    let e = way::over(&net, &old[2..], l(1, 0), &[], false).unwrap();
+    let e = way::over(&net, &old[2..], l(1, 0), &[]).unwrap();
     assert_eq!(e.lanes, old);
-    // the first of a way, and a path no road leads to
-    assert_eq!(way::over(&net, &[], l(2, 0), &[], false).unwrap().lanes, [l(2, 0)]);
-    // a detour goes when a lane past it is clicked, or stays when asked for
+    assert_eq!(way::over(&net, &[], l(2, 0), &[]).unwrap().lanes, [l(2, 0)]);
+    // one with stops: the lane beside is driven to its end, both stops stay on theirs
+    let at = |lane: usize, along: f64| route::StopOn { lane, along, off: 3.0, right: true };
+    let way_of = |lanes: &[usize], stops: &[(usize, f64)]| {
+        let stops: Vec<(usize, route::StopOn)> = stops.iter().map(|&(k, a)| (k, at(lanes[k], a))).collect();
+        let legs = stops.windows(2).map(|w| way::metres(&net, &lanes[w[0].0..=w[1].0], w[0].1.along, w[1].1.along)).collect();
+        route::Route { lanes: lanes.to_vec(), stops, legs, ways: Some(route::Ways::Road), ..Default::default() }
+    };
+    let over = |r: &route::Route, x: usize| {
+        let p = steer::place(&net, r, &[], &[x]).unwrap();
+        (p.after, steer::led(&net, r, &[(p.after, vec![x])]).unwrap())
+    };
+    let (_, e) = over(&way_of(&old, &[(0, 50.0), (4, 50.0)]), l(3, 1));
+    assert!(e.lanes[0] == old[0] && e.lanes.contains(&l(3, 1)) && e.lanes.last() == old.last() && whole(&e.lanes), "{:?}", e.lanes);
+    assert!((e.legs[0] - 400.0).abs() < 1e-6, "{:?}", e.legs);
+    // a detour goes with the one click, wherever past it that lies
     let round = vec![l(1, 0), l(2, 0), l(3, 0), l(20, 0), l(5, 0)];
-    let e = way::over(&net, &round, l(3, 1), &[0, 4], false).unwrap();
-    assert!(!e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
-    let e = way::over(&net, &round, l(3, 1), &[0, 4], true).unwrap();
-    assert!(e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
+    for x in [l(3, 1), l(4, 0), l(4, 1)] {
+        let (_, e) = over(&way_of(&round, &[(0, 50.0), (4, 50.0)]), x);
+        assert!(e.lanes.contains(&x) && !e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
+    }
     // a stop on the detour is not left out with it
-    let e = way::over(&net, &round, l(3, 1), &[0, 3, 4], false).unwrap();
-    assert!(e.lanes.contains(&l(20, 0)) && whole(&e.lanes), "{:?}", e.lanes);
+    let stops = way_of(&round, &[(0, 50.0), (3, 200.0), (4, 50.0)]);
+    let (_, e) = over(&stops, l(2, 1));
+    assert!(e.lanes.contains(&l(20, 0)) && e.stops.len() == 3 && whole(&e.lanes), "{:?}", e.lanes);
+    // (driven to its end the lane beside does not meet the detour's start: said, not led on loosely)
+    assert!(matches!(steer::led(&net, &stops, &[(0, vec![l(3, 1)])]), Err((0, steer::Why::Apart(x, y, _))) if (x, y) == (l(3, 1), l(20, 0))));
+    // on the way already
+    assert_eq!(steer::place(&net, &way_of(&old, &[(0, 50.0), (4, 50.0)]), &[], &[l(3, 0)]), Err(steer::Why::Already));
 }
 
 /// A trip changed from type 1 to type 2 and back goes the same way, and one with no way through
@@ -1368,20 +1383,20 @@ fn a_trip_takes_the_time_its_way_and_stops_need() {
     use estimate::{estimate, Driving, Light};
     let mut net = road_net();
     let r = route::find(&net, &[stand(1), stand(3)], false, None);
-    let d = Driving { top: 50.0, stop: 20.0, traffic: 0.0 };
-    let free = estimate(&net, &r, &[true, true], &d).unwrap();
+    let d = Driving { top: 50.0, traffic: 0.0, ..Driving::before() };
+    let free = estimate(&net, &r, &[true, true], &d, None).unwrap();
     // 400 m at 50 km/h take 28.8 s; pulling away and braking cost some 16 s more
     assert!((40.0..50.0).contains(&free.total()), "{free:?}");
     // a stop between: standing there, and braking and pulling away
     let three = route::find(&net, &[stand(1), stand(2), stand(3)], false, None);
-    let stop = estimate(&net, &three, &[true, true, true], &d).unwrap();
+    let stop = estimate(&net, &three, &[true, true, true], &d, None).unwrap();
     assert!(stop.total() > free.total() + 28.0, "{stop:?}");
-    let past = estimate(&net, &three, &[true, false, true], &d).unwrap();
+    let past = estimate(&net, &three, &[true, false, true], &d, None).unwrap();
     assert!((past.total() - free.total()).abs() < 1.0, "driven past: {past:?}");
     // a 20 km/h limit on one piece
     let l = net.by_key[&PathKey { tile: (0, 0), id: 3, path: 0 }].clone();
     l.iter().for_each(|&l| net.lanes[l].limit = Some(20.0));
-    let slow = estimate(&net, &r, &[true, true], &d).unwrap();
+    let slow = estimate(&net, &r, &[true, true], &d, None).unwrap();
     assert!(slow.total() > free.total() + 9.0, "{slow:?}");
     l.iter().for_each(|&l| net.lanes[l].limit = None);
     // a light red for 30 of 60 s: 7.5 s on average, and half the times braking for it
@@ -1389,13 +1404,14 @@ fn a_trip_takes_the_time_its_way_and_stops_need() {
     assert_eq!((light.red, light.wait), (0.5, 7.5));
     assert_eq!(Light::of(&[(6, 10.0), (0, 5.0)], Some(40.0)).unwrap().red, 0.75, "the last phase lasts the cycle out");
     l.iter().for_each(|&l| net.lanes[l].light = Some(light));
-    let lit = estimate(&net, &r, &[true, true], &d).unwrap();
+    let lit = estimate(&net, &r, &[true, true], &d, None).unwrap();
     assert!((lit.total() - free.total() - 7.5 - 7.0).abs() < 3.0, "{lit:?}");
-    // taken over at every stop
+    // taken over at every stop: whole minutes for the trip, quarters for the stops
     let mut p = omsi_timetable::TripProfile::default();
-    estimate::fix_times(&mut p, &stop);
+    estimate::fix_times(&mut p, &stop, 1.0, None);
     let t = stop_times(3, &three.legs, &p);
-    assert!((t[1].1 * 60.0 - (stop.legs[0] + 20.0) as f32).abs() < 1.0 && (t[2].0 * 60.0 - stop.total() as f32).abs() < 1.0, "{t:?}");
+    assert!((t[1].1 * 60.0 - (stop.legs[0] + 20.0) as f32).abs() <= 7.5, "{t:?}");
+    assert_eq!(t[2].0 as f64, (stop.total() / 60.0).round());
 }
 
 /// Every trip of a real map (`OPENMAPPER_TT_MAP`: its global.cfg), nothing written to it.
@@ -1468,7 +1484,7 @@ fn a_real_maps_trips_are_kept() {
         let r = way::of_trip(&net, &tt, n, &doc.order, &pos, left);
         if r.ok() && Some(&r.lanes) == all.as_ref() { kept_as_is += 1 } else { not.push(format!("{n}: {} of {} paths, gone {}, {:?}", r.lanes.len(), lanes.len(), lanes.iter().filter(|l| l.is_none()).count(), r.problems)) }
         if let (true, Some(p)) = (r.ok(), t.profiles.first()) {
-            if let Some(e) = estimate::estimate(&net, &r, &estimate::calls(t.stations.len(), p), &Default::default()) {
+            if let Some(e) = estimate::estimate(&net, &r, &estimate::calls(t.stations.len(), p), &Default::default(), None) {
                 times.push((e.total() / 60.0 / p.factor as f64, n.clone(), e, p.factor, r.length() / 1000.0));
             }
         }
@@ -1494,7 +1510,10 @@ fn a_real_maps_trips_are_kept() {
     save_to(&mut tt, &out, &doc.order).unwrap();
     for n in &typ1 {
         let (a, b) = (rows[n.as_str()], Trip::load(&out.join("TTData").join(format!("{n}.ttp"))).unwrap());
-        assert_eq!((&a.display_name, &a.terminus, &a.line, &a.stations_legacy, a.train_reverse), (&b.display_name, &b.terminus, &b.line, &b.stations_legacy, b.train_reverse), "{n}");
+        // (the way from the start is summed again: its last digit may be rounded the other way)
+        let close = |x: &[String], y: &[String]| x.len() == y.len() && x.iter().zip(y).enumerate().all(|(i, (p, q))| p == q || (i == 5 && matches!((p.parse::<f64>(), q.parse::<f64>()), (Ok(p), Ok(q)) if (p - q).abs() < 0.0015)));
+        assert_eq!((&a.display_name, &a.terminus, &a.line, a.train_reverse), (&b.display_name, &b.terminus, &b.line, b.train_reverse), "{n}");
+        assert!(a.stations_legacy.len() == b.stations_legacy.len() && a.stations_legacy.iter().zip(&b.stations_legacy).all(|(x, y)| close(x, y)), "{n}: {:?} {:?}", a.stations_legacy, b.stations_legacy);
     }
     assert!(!std::fs::read_dir(out.join("TTData")).unwrap().flatten().any(|e| e.path().extension().is_some_and(|x| x == "ttr")), "no track written");
     // a waypoint off the way on a stretch of each: driven, and the stretches beside it stay

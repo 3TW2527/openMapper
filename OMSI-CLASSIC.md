@@ -56,30 +56,56 @@ in the openMapper menu. Its own layout: Extras, OMSI classic off.
 - Trips that share a track: before the first edit of its way you are asked whether to edit it for
   all of them or to make a copy for this trip, under a new name.
 - The time under Estimated is reckoned along the trip's way: speed limits, bends, stops and traffic
-  lights. Top speed, time at a stop and other traffic are set beside it.
+  lights, times a pace (0.76: between how you drive and how AI buses do), and at each stop some
+  seconds and some more for each who boards. The settings beside it are kept.
+- **Try new times...** (at the top of the timetable window) shows what the trips of a trip, a line or
+  the whole map would take, beside the times the map has, with your own pace and an AI bus's. It
+  warns of departures a bus would be late for, suggests a stop to wait at where you would be more
+  than 6 minutes early, and counts the buses a line needs. Nothing changes until you click Apply,
+  which writes the trips ticked in one step to undo. Trips by station links (type 2) are left out
+  and listed.
 - A trip's stops and track are edited in the panel on the right (Tracks & Trips): click the trip in
   the list. The window (Edit Timetable..., or "Times and tours…" there) is for lines, tours, times
   and vehicles.
-- `Trip is saved as` in the trip's panel chooses type 1 or type 2; tick `New trips too` to have every
+- The trip's panel has two pages, **Stops** and **Track**. Each has its buttons at the top, where they
+  stay, and a list below them that scrolls by itself. Going to the other page ends what clicks on the
+  map did. The destination sign, line, what it drives on and the type are folded under "Sign, line,
+  type".
+- `Trip is saved as` (under "Sign, line, type") chooses type 1 or type 2; tick `New trips too` to have every
   new trip start with it (type 1 unless changed).
 - Drag a trip's stops (by the dots or the name) to put them in another order.
-- "Show at the stops" above the list has two switches, for the list and the map: **Passengers** (how
-  many wait and get off; "boarding only", "alighting only") and **Other routes** (the other lines
-  that call there). While picking stops, a click on a label takes that very stop, also where
-  several stop objects lie on one spot.
-- Below a trip's stops there are three buttons to change its route on the map; what a click does is
-  written beside the cursor.
-  - **Waypoint**: click any lane, the bus goes over it. Nothing has to be chosen first; the rest of
-    the route stays. On a trip whose way is still found by itself the lane stays marked yellow;
-    click it again to take the waypoint out.
+- The Stops page has one line for each stop; rest the mouse on a name to read its passengers and other
+  lines. "Show at the stops" above the list writes them out under every stop and on the map, off
+  until you tick it: **Passengers** (how many wait and get off; "boarding only", "alighting only")
+  and **Other routes** (the other lines that call there). Where several stop objects lie on one spot, the one of the trip's own line is
+  on top while you pick stops, with its number, and the others are folded into "+16 more": click
+  that to see them all, and one of them to take it. A click on the stop itself takes the line's own;
+  if the line has none there, the list opens instead.
+- At the top of the Track page there are four buttons to change the route on the map; what a click does
+  is written beside the cursor.
+  - **Waypoint**: click any lane, the bus drives exactly that one, and takes the shortest way allowed
+    from the stop before to it and from it to the next stop. Only the piece between these two stops
+    changes. Several waypoints between the same stops are passed in the order of the way. They stay
+    marked yellow, also after saving (`openMapper waypoints.json` in the map's TTData; OMSI does not
+    read it), and are listed under their stop on the Stops page. Click one again, or its bin in the list, to take it
+    out: with the last one gone the trip has its old track back.
+    A way against a lane's direction, or over lanes that do not join, is not driven: the panel says
+    which path is in the way, with a button to look at it.
   - **Remove paths**: click a blue path, it is taken out. For a long stretch click its first path,
     then the last one with Shift held. "Join up" fills the gap with the shortest way across.
   - **Edit after a path**: click a path of the way (blue): it turns orange, and everything before it
     stays. Then click the lane the bus is to take next, and on from there. A path in the list can be
     clicked instead. "Before the start" leads the way in from further back.
+  - **Straighten**: click the blue route anywhere between two stops, or choose the two stops in the
+    panel: shows the shortest way allowed between them and the metres saved. It is made only when you
+    confirm it.
+- The list of the track's paths has the stops between them; "Go to stop…" above it jumps to one.
+- **Detours...** lists where the map's trips drive further than the shortest way allowed. A detour can
+  be right; the list changes nothing, a click goes there.
 - Before you click, green shows what is new, red what is left out, and the cursor by how much the
-  route gets longer or shorter. If the old way was a detour (over 30 m longer up to the next stop),
-  it is left out; "Keep detours after it" prevents that. Ctrl+Z undoes a click.
+  route gets longer or shorter. With "Edit after a path", an old way that was a detour (over 30 m
+  longer up to the next stop) is left out; "Keep detours after it" prevents that. Ctrl+Z undoes a
+  click.
 - A click takes one path, the one drawn white under the cursor, with its number beside it. Where
   several lie on each other the panel lists the others.
 - Signal Rts and Chrono list what there is; editing opens openMapper's windows.

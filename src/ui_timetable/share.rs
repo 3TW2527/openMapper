@@ -29,7 +29,7 @@ pub(super) struct Ask {
 impl TimetableUi {
     /// The way of `trip` may not be changed yet: others drive its track, and it was not said
     /// that they are to follow.
-    fn must_ask(&self, tt: &Timetable, trip: &str) -> bool {
+    pub(super) fn must_ask(&self, tt: &Timetable, trip: &str) -> bool {
         self.for_all.as_deref() != Some(&lower(trip)) && !tt.sharers(trip).is_empty()
     }
 
@@ -203,9 +203,9 @@ mod tests {
         for id in 1..=3 {
             let p = stand(id).unwrap();
             doc.tiles.get_mut(&(0, 0)).unwrap().tile.objects.push(omsi_map::MapObject { file: "Sceneryobjects\\Generic\\bus_stop.sco".into(), id, pos: [p.x, p.y, 0.0], flag: 7, ..Default::default() });
-            ui.stops.push(MapStop { tile: (0, 0), id, pos: p, name: id.to_string(), kind: Default::default(), people: crate::stops::StopSettings::new("", Default::default()) });
+            ui.stops.push(MapStop { tile: (0, 0), id, pos: p, name: id.to_string(), kind: Default::default(), people: crate::stops::StopSettings::new("", Default::default()), heading: 0.0, spot: id });
         }
-        ui.net = Some(road_net());
+        ui.net = Some(std::sync::Arc::new(road_net()));
         ui.select_trip(Some("B".into()));
         let mut ed = Editor::default();
         ed.doc = Some(doc);
@@ -290,6 +290,7 @@ mod tests {
             let p = DVec3::new(x, y, 0.0);
             (ed.picked, ed.aim) = (Some((None, Some(p))), Some((p + DVec3::Z * 50.0, -DVec3::Z)));
             ui.click_path(ed);
+            ui.reroute(ed.doc.as_mut().unwrap());
         };
         // off the way with none of its paths chosen: nothing changes
         click(&mut ui, &mut ed, 300.0, 40.0);
@@ -330,5 +331,65 @@ mod tests {
         ed.shift_held = true;
         click(&mut ui, &mut ed, 50.0, 1.0);
         assert!(ids(&ui, &ed).is_empty());
+    }
+
+    #[test]
+    fn a_waypoint_is_shown_first_and_gives_the_way_back() {
+        let _map = crate::doc::one_map();
+        let (mut ui, mut ed, _) = shared("tt-via-preview");
+        let doc = ed.doc.as_mut().unwrap();
+        edit(&mut ui, doc);
+        let ask = ui.ask.take().unwrap();
+        ui.answer(doc, ask, Some("B own"));
+        ui.reroute(doc);
+        let lane = |ui: &TimetableUi, id: i64| ui.net.as_ref().unwrap().lanes.iter().position(|l| l.key.id == id).unwrap();
+        let ids = |ui: &TimetableUi, ed: &Editor| -> Vec<i64> { super::super::way::saved_lanes(ui.net.as_ref().unwrap(), ed.doc.as_ref().unwrap(), "B").unwrap().iter().map(|&l| ui.net.as_ref().unwrap().lanes[l].key.id).collect() };
+        let track = |ed: &Editor| ed.doc.as_ref().unwrap().timetable.track("B").unwrap().entries.clone();
+        let (was, entries) = (ids(&ui, &ed), track(&ed));
+        ui.update_shown(&ed);
+        assert!(ui.steered("B"));
+        assert!(was.contains(&12) && !was.contains(&3), "it goes round: {was:?}");
+        // the piece straightened is shown, and waits
+        let leg = 0;
+        ui.ask_straight(ed.doc.as_ref().unwrap(), "B", leg);
+        let s = ui.straight.as_ref().unwrap().plan.as_ref().ok().unwrap();
+        assert!(s.now < s.was && s.route.lanes.contains(&lane(&ui, 3)));
+        // a click on any path between two stops means that piece
+        ui.edit_paths_by(super::super::way::Mode::Straight);
+        assert!(ui.page == Page::Track && ui.straight.is_none());
+        let stops: Vec<usize> = ui.shown.as_ref().unwrap().3.stops.iter().map(|s| s.0).collect();
+        for (leg, w) in stops.windows(2).enumerate() {
+            assert!((w[0]..w[1]).all(|k| ui.leg_of("B", k) == Some(leg)) && ui.paths_of_leg(leg).len() == w[1] - w[0] + 1);
+        }
+        assert_eq!(ui.leg_of("B", usize::MAX), Some(stops.len() - 2), "past the last stop: the last piece");
+        // the other page ends what clicks on the map did
+        ui.ask_straight(ed.doc.as_ref().unwrap(), "B", leg);
+        ui.open_page(Page::Stops);
+        assert!(!ui.way_edit && !ui.picking && ui.straight.is_none() && ui.page == Page::Stops);
+        assert!(!ui.show_people && !ui.show_lines, "only when asked for");
+        // so is a waypoint
+        let three = lane(&ui, 3);
+        let doc = ed.doc.as_mut().unwrap();
+        let p = ui.plan_via(doc, "B", three, &[]).ok().unwrap();
+        assert!(p.route.lanes.contains(&three) && p.now < p.was && !p.out);
+        assert!(doc.timetable.vias("B").is_empty() && matches!(ui.plan_via(doc, "B", lane(&ui, 12), &[]), Err(crate::timetable::steer::Why::Already)));
+        assert_eq!((ids(&ui, &ed), track(&ed)), (was.clone(), entries.clone()));
+        // made
+        let doc = ed.doc.as_mut().unwrap();
+        assert_eq!(ui.click_via(doc, "B", three, vec![three]), None);
+        ui.reroute(doc);
+        assert_eq!(doc.timetable.vias("B").iter().map(|v| (v.after, v.path.id)).collect::<Vec<_>>(), [(leg, 3)]);
+        ui.update_shown(&ed);
+        assert!(ids(&ui, &ed).contains(&3) && !ids(&ui, &ed).contains(&12), "{:?}", ids(&ui, &ed));
+        // clicked again it is taken out: the track is as it was read
+        let doc = ed.doc.as_mut().unwrap();
+        ui.click_via(doc, "B", three, vec![three]);
+        ui.reroute(doc);
+        assert!(doc.timetable.vias("B").is_empty());
+        assert_eq!((ids(&ui, &ed), track(&ed)), (was, entries));
+        // keeping detours is asked for anew with each trip
+        ui.way_keep = true;
+        ui.select_trip(Some("B".into()));
+        assert!(!ui.way_keep && ui.straight.is_none());
     }
 }

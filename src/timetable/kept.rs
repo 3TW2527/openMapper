@@ -53,6 +53,39 @@ impl Kept {
     pub(super) fn as_read(&self, stations: &[i64]) -> bool {
         !self.marked && !self.moved && self.read.ids == stations
     }
+
+    /// The rows of stop `old` name it as it is now.
+    pub(super) fn rename(&mut self, old: &BusStopEntry, new: &BusStopEntry) {
+        let id = new.object_id;
+        if !self.read.ids.contains(&id) {
+            return;
+        }
+        for r in Arc::make_mut(&mut self.read).rows.iter_mut().filter(|r| r[0].trim().parse() == Ok(id)) {
+            if old.name.trim() != new.name.trim() {
+                r[2] = new.name.trim().to_string();
+            }
+            if old.group != new.group {
+                r[3] = new.group.to_string();
+            }
+        }
+    }
+
+    /// The tile indices of what was read, counted by `map`: whether its rows changed.
+    pub(super) fn renumber(&mut self, map: &impl Fn(f64) -> f64) -> bool {
+        let row = |r: &[String]| r[3].trim().parse::<f64>().ok().filter(|i| map(*i) != *i).map(map);
+        let rows = self.read.rows.iter().any(|r| row(r).is_some());
+        if rows {
+            for r in &mut Arc::make_mut(&mut self.read).rows {
+                if let Some(i) = row(r) {
+                    r[3] = format!("{}", i as i64);
+                }
+            }
+        }
+        if self.read.entries.iter().any(|e| e.values.get(2).is_some_and(|i| map(*i) != *i)) {
+            super::via::renumber(&mut Arc::make_mut(&mut self.read).entries, map);
+        }
+        rows
+    }
 }
 
 impl Timetable {
@@ -108,6 +141,7 @@ impl Timetable {
         let k = self.kept.entry(key(name)).or_insert_with(|| Kept { marked: true, ..Default::default() });
         k.track = (!own).then(|| track.to_string());
         k.nameless = false;
+        self.base_drives(name, (!own).then(|| track.to_string()));
         self.touch_trip(name);
     }
 
@@ -157,6 +191,9 @@ impl Timetable {
         let hand = self.by_hand(name);
         let mut left = Vec::new();
         for s in self.sharers(name) {
+            if self.sharer_back(name, &s, &now) {
+                continue;
+            }
             let Some(trip) = self.trip(&s).cloned() else { continue };
             let before = self.placed.get(&key(&s)).cloned().unwrap_or_default();
             let stand: Vec<Option<DVec3>> = trip.stations.iter().map(|id| pos(*id)).collect();
@@ -172,7 +209,7 @@ impl Timetable {
                         (k.moved, k.free) = (false, false);
                     }
                     // (the way they led is in the track, or led another way now)
-                    self.via.remove(&key(&s));
+                    self.forget_vias(&s);
                     self.touch_trip(&s);
                 }
                 None => {
@@ -200,40 +237,16 @@ impl Timetable {
             if !k.read.rows.iter().any(|r| stale(r)) {
                 continue;
             }
-            for r in Arc::make_mut(&mut k.read).rows.iter_mut().filter(|r| stale(r)) {
-                if old.name.trim() != new.name.trim() {
-                    r[2] = new.name.trim().to_string();
-                }
-                if old.group != new.group {
-                    r[3] = new.group.to_string();
-                }
-            }
+            k.rename(old, new);
             touched.push(format!("{name}.ttp"));
         }
         self.changed.extend(touched);
+        self.vias_follow(old, new);
     }
 
     /// The tile indices of what was read, counted by `map`.
     pub(super) fn renumber_kept(&mut self, map: impl Fn(f64) -> f64) {
-        let mut touched = Vec::new();
-        for (name, k) in &mut self.kept {
-            let row = |r: &[String]| r[3].trim().parse::<f64>().ok().filter(|i| map(*i) != *i).map(&map);
-            if k.read.rows.iter().any(|r| row(r).is_some()) {
-                touched.push(format!("{name}.ttp"));
-                for r in &mut Arc::make_mut(&mut k.read).rows {
-                    if let Some(i) = row(r) {
-                        r[3] = format!("{}", i as i64);
-                    }
-                }
-            }
-            if k.read.entries.iter().any(|e| e.values.get(2).is_some_and(|i| map(*i) != *i)) {
-                for e in &mut Arc::make_mut(&mut k.read).entries {
-                    if let Some(i) = e.values.get_mut(2) {
-                        *i = map(*i);
-                    }
-                }
-            }
-        }
+        let touched: Vec<String> = self.kept.iter_mut().filter_map(|(name, k)| k.renumber(&map).then(|| format!("{name}.ttp"))).collect();
         self.changed.extend(touched);
     }
 }
@@ -318,15 +331,15 @@ pub fn way(net: &Network, tt: &Timetable, name: &str, order: &[TileKey], positio
     }
     let trip = tt.trip(name)?;
     let track = super::way::lanes_of_track(net, &k.read.entries, order);
-    track.iter().any(|l| l.is_some()).then(|| mend(net, &track, &k.read, &trip.stations, positions, &super::via::lanes(net, &tt.vias(name)), left_hand, k.marked || k.strict, !tt.sharers(name).is_empty()))
+    track.iter().any(|l| l.is_some()).then(|| mend(net, &track, &k.read, &trip.stations, positions, left_hand, k.marked || k.strict, !tt.sharers(name).is_empty()))
 }
 
 /// The way through `stations` along the track as read (`track`: its lanes, None where the map
 /// has no such path), found anew only between stops where it does not serve: a stop put in off
-/// it, a waypoint, a path gone (`strict`: a place where it breaks, too). `whole`: it runs on
+/// it, a path gone (`strict`: a place where it breaks, too). `whole`: it runs on
 /// before the first stop and after the last as the track does, other trips driving that.
 #[allow(clippy::too_many_arguments)]
-pub fn mend(net: &Network, track: &[Option<usize>], read: &Read, stations: &[i64], positions: &[Option<DVec3>], vias: &[(usize, Vec<usize>)], left_hand: bool, strict: bool, whole: bool) -> Route {
+pub fn mend(net: &Network, track: &[Option<usize>], read: &Read, stations: &[i64], positions: &[Option<DVec3>], left_hand: bool, strict: bool, whole: bool) -> Route {
     let n = stations.len();
     let rail = track.iter().flatten().filter(|l| net.lanes[**l].rail).count() * 2 > track.iter().flatten().count();
     let ways = if rail { Ways::Rail } else { Ways::Road };
@@ -409,9 +422,6 @@ pub fn mend(net: &Network, track: &[Option<usize>], read: &Read, stations: &[i64
     let legs: Vec<Option<Vec<usize>>> = (0..n - 1)
         .map(|i| {
             let (a, b) = (at[i]?, at[i + 1]?);
-            if vias.iter().any(|v| v.0 == i) {
-                return None;
-            }
             lanes_between(a.entry, b.entry).filter(|l| !strict || super::way::gaps(net, l).is_empty())
         })
         .collect();
@@ -441,9 +451,8 @@ pub fn mend(net: &Network, track: &[Option<usize>], read: &Read, stations: &[i64
             e += 1;
         }
         let pos: Vec<Option<DVec3>> = (i..=e).map(|k| positions[k].or_else(|| at[k].map(|a| net.lanes[a.on.lane].point_at(a.on.along)))).collect();
-        let v: Vec<(usize, Vec<usize>)> = vias.iter().filter(|v| v.0 >= i && v.0 < e).map(|v| (v.0 - i, v.1.clone())).collect();
         let mut pins: Vec<Option<StopOn>> = (i..=e).map(|k| at[k].map(|a| a.on)).collect();
-        let mut s = route::find_pinned(net, &pos, left_hand, ways, &v, &pins);
+        let mut s = route::find_pinned(net, &pos, left_hand, ways, &[], &pins);
         if !s.ok() {
             // (free to stand on another lane where no stretch kept depends on it)
             let last = pins.len() - 1;
@@ -452,7 +461,7 @@ pub fn mend(net: &Network, track: &[Option<usize>], read: &Read, stations: &[i64
                     *p = None;
                 }
             }
-            s = route::find_pinned(net, &pos, left_hand, ways, &v, &pins);
+            s = route::find_pinned(net, &pos, left_hand, ways, &[], &pins);
         }
         let join = i > 0;
         if i == 0 && at[0].is_some_and(|a| s.lanes.first() != Some(&a.on.lane)) {

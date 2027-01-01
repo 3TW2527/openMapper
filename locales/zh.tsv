@@ -6262,3 +6262,118 @@ This map has a roadmap already.	此地图已有路线图。
 Only on Windows: it is drawn as OMSI's editor draws it	仅限 Windows：以 OMSI 编辑器的方式绘制
 the drawing stopped	绘制中断
 Replace it	替换
+A way	有一条可缩短
+AI	AI
+AI pace	AI 节奏
+At the AI buses' pace, and how late they would be	按 AI 巴士的节奏，以及它们会晚多少
+At your pace, and how early you would be	按您的节奏，以及您会早多少
+By the settings above, in whole minutes, and how much that changes	按上方设置计算，取整分钟，以及变化多少
+Choose two stops…	选择两个站点…
+Click any lane on the map: the bus goes over it, and takes the shortest way allowed from the stop before and to the next. The rest of the route stays.	点击地图上任意车道：巴士将经过它，并从前一站到后一站走允许的最短路线。路线其余部分不变。
+Click one to see it stop by stop	点击一个班次，逐站查看
+Click the blue route between two stops, or choose them here. The shortest way allowed is shown first; nothing changes until you confirm it.	点击两站之间的蓝色路线，或在此选择两站。会先显示允许的最短路线；确认之前不会有任何更改。
+Click the route between two stops: shows the shortest way allowed there. Nothing changes until you confirm it	点击两站之间的路线：显示那里允许的最短路线。确认之前不会有任何更改
+Click: shows the shortest way allowed between	点击：显示以下两站之间允许的最短路线
+Departures a bus would be late for (the tours stay as they are):	巴士会赶不上的发车（车次编排保持不变）：
+Detours of the map	地图上的绕路
+Detours…	绕路…
+Driven along this trip's own way: by the speed limits, the bends, the stops it calls at and the traffic lights' programs, at the pace set below	沿此班次自己的路线行驶：按限速、弯道、停靠站点和红绿灯程序，并按下方设置的节奏
+Each rider	每位乘客
+Export the table	导出表格
+Export the table…	导出表格…
+Fewer	收起
+Fri	周五
+Go to stop…	转到站点…
+How many board at each stop	每站上车人数
+How much longer the bus stands for each who boards	每多一人上车，巴士多停多久
+Look again	重新查找
+Map picking always replaces it	在地图上选取时总是替换
+Mon	周一
+Never change it	从不更改
+New trip times	新的班次时间
+No road leads from the route over this lane and on to the next stop	没有道路从路线经过这条车道再到下一站
+No stops yet: Pick stops on the map, or Add stop… above.	还没有站点：使用上方的“在地图上选取站点”或“添加站点…”。
+No tour drives it	没有车次行驶此班次
+No way allowed from this stop to the next (see below)	从这一站到下一站没有允许的路线（见下方）
+Not saved:	未保存：
+Now	现在
+On the map: green is new, red is left out.	地图上：绿色为新增，红色为去除。
+Only if empty or the last stop's name	仅当为空或为终点站名时
+Only the trip's time, in whole minutes; times fixed at stops stay	仅更改班次时间，取整分钟；站点上固定的时间不变
+Pace	节奏
+Pieces between two stops that are longer than the shortest way allowed. A detour can be right: a bus may have to turn because a road ends behind the junction, or is to keep off a street. Nothing is changed here; a click goes there.	两站之间比允许的最短路线更长的路段。绕路也可能是对的：路口后道路到头时巴士可能需要掉头，或者要避开某条街。这里不会更改任何内容；点击即可前往该处。
+Reckon again	重新计算
+Reckoned on a copy: the map changes only when you click Apply.	在副本上计算：只有点击“应用”后地图才会更改。
+Riders a stop	每站乘客
+Sat	周六
+Several stops stand there, none of them this line's alone: click the one you want in the list	那里有几个站点，没有一个只属于这条线路：请在列表中点击所需的站点
+Sign, line, type	目的地牌、线路、类型
+Stop edits	编辑站点时
+Sun	周日
+Take out: the way is as it was before it	移除：路线恢复为添加之前的样子
+The map or the driving changed since.	地图或驾驶设置此后已更改。
+The map was changed since	地图此后已更改
+The new times of the trips ticked, in one step to undo. The tours keep their departures	应用所勾选班次的新时间，可一步撤销。车次的发车时间不变
+The paths of this trip are picked by hand from now on: its waypoints are gone, the way they led stays	此班次的路径从现在起为手动选取：途经点已移除，它们带出的路线保留
+The route has to lead through all its stops first.	路线必须先经过所有站点。
+The route now drives against the direction of a lane here. The shortest way allowed is longer.	路线目前在此处逆着车道方向行驶。允许的最短路线更长。
+The time between the stops against the one reckoned from limits, bends and lights: 0.76 is 76 %	站间时间与按限速、弯道和红绿灯计算所得时间之比：0.76 即 76 %
+The time in the map (the shortest profile)	地图中的时间（最短的时间方案）
+The trip's time, and the time at each stop as the bus gets there.\nIn openOMSI a bus that is early waits at every stop that has a time of its own: you would wait at each of them. AI buses are slower than these times and do not	班次时间，以及巴士到达每站的时间。\n在 openOMSI 中，早到的巴士会在每个设有时间的站点等候：您会在每一站都要等。AI 巴士比这些时间慢，不会等候
+These pieces only run the other way:	这些路段只能反方向行驶：
+These two lanes do not join:	这两条车道不相连：
+This is the shortest way allowed already	这已是允许的最短路线
+This line	此线路
+This piece only runs the other way:	此路段只能反方向行驶：
+This trip	此班次
+Thu	周四
+Ticked: its new time is applied	勾选：应用其新时间
+Timed stop	定时站点
+Track	路径
+Trip times reckoned for a trip, a line or the whole map, shown beside those the map has. Nothing changes until you apply them	为一个班次、一条线路或整张地图计算班次时间，并与地图现有时间并列显示。应用之前不会有任何更改
+Trips changed:	已更改的班次：
+Trips left out:	略过的班次：
+Trips that take an AI bus longer than the time in the map:	AI 巴士所需时间超过地图时间的班次：
+Try new times	试算新时间
+Try new times…	试算新时间…
+Tue	周二
+Wed	周三
+What the line needs on its busiest day, were its tours linked anew: now » with the new times	若重新编排车次，该线路最繁忙一天所需车辆：现在 » 使用新时间
+Where a bus that is early waits. One is suggested when you would be more than 6 minutes early	早到的巴士在哪里等候。当您会早到超过 6 分钟时会建议一个站点
+Where the map's trips drive further than the shortest way allowed between two stops. It only lists them	地图上班次在两站之间行驶得比允许的最短路线更远的地方。仅列出，不作更改
+Whether adding, moving or removing stops changes the destination sign; the same for every trip, and kept when the editor is closed	添加、移动或移除站点时是否更改目的地牌；对所有班次相同，关闭编辑器后仍保留
+You	您
+Your pace	您的节奏
+\nThe trip's other profiles change with it, each as much longer as it is now	\n该班次的其他时间方案随之更改，各自仍比它长同样多
+already so:	已是如此：
+an AI bus needs	AI 巴士需要
+as long as before	与之前一样长
+could be	可为
+early	早
+fewer than two stops	少于两个站点
+has one already	已有
+its way is broken	路线中断
+km	公里
+late	晚
+late by	晚
+min	分钟
+minutes after the start, leaving each stop	从起点出发后到离开每站的分钟数
+more	更多
+no route	无线路
+no way drawn (type 2, by station links)	未绘制路线（类型 2，按站点连接）
+no.	编号
+none of line	没有属于此线路的：
+paths	条路径
+places	处
+shorter cannot be driven	的路线无法行驶
+shorter cannot be driven.	的路线无法行驶。
+stops here	个站点在此
+straightened	已拉直
+suggested	建议
+the map gives it	地图给的时间
+the stop of line	所属线路：
+the stop of this trip	此班次的站点
+type 1	类型 1
+type 2	类型 2
+waits here	在此等候
+waypoint	途经点

@@ -295,8 +295,8 @@ impl App {
 
     /// OPENMAPPER_MOUSE=<step>;<step>…: a mouse and a keyboard with no one at the screen, a step
     /// every four frames from the 60th, through the window's own events. `m x y` moves the
-    /// pointer (points), `ld lu rd ru` press and let go of a button, `l` clicks, `k N` is a key,
-    /// `c1 c0 s1 s0` hold and let go of Ctrl and Shift, `t text` types into a field, `e` is Enter
+    /// pointer (points), `ld lu rd ru` press and let go of a button, `l` clicks, `w y` turns the wheel,
+    /// `k N` is a key, `c1 c0 s1 s0` hold and let go of Ctrl and Shift, `t text` types into a field, `e` is Enter
     /// there. What is selected after each is logged.
     pub(super) fn scripted_mouse(&mut self, el: &ActiveEventLoop) {
         use winit::event::{DeviceId, MouseButton};
@@ -325,6 +325,11 @@ impl App {
                 }
             }
             "l" => events.extend([button(down, MouseButton::Left), button(up, MouseButton::Left)]),
+            "w" => {
+                if let Some(y) = rest.first().and_then(|y| y.parse::<f64>().ok()) {
+                    events.push(WindowEvent::MouseWheel { device_id, delta: winit::event::MouseScrollDelta::PixelDelta((0.0, y * scale).into()), phase: winit::event::TouchPhase::Moved });
+                }
+            }
             "ld" => events.push(button(down, MouseButton::Left)),
             "lu" => events.push(button(up, MouseButton::Left)),
             "rd" => events.push(button(down, MouseButton::Right)),
