@@ -106,6 +106,9 @@ pub struct Prefs {
     /// their own).
     #[serde(default)]
     pub new_trips_typ2: bool,
+    /// How editing a trip's stops changes its destination sign.
+    #[serde(default)]
+    pub sign_follow: crate::ui_timetable::SignFollow,
     /// The catalogue and the models are not read in again by themselves when files of the
     /// content folder or the installation change.
     #[serde(default)]

@@ -380,6 +380,15 @@ impl App {
                 }
                 _ => {}
             }
+            // (how stop edits change the destination sign: the same way)
+            match self.tt.sign_follow {
+                None => self.tt.sign_follow = Some(self.prefs.sign_follow),
+                Some(v) if v != self.prefs.sign_follow => {
+                    self.prefs.sign_follow = v;
+                    self.prefs.save();
+                }
+                _ => {}
+            }
             crate::ui_edit::paint_cut(&ctx, &self.ed, &self.cam, self.view);
             if let Some(a) = self.assets.as_mut() {
                 crate::ui_traffic_rules::paint(&ctx, &mut self.ed, a, &self.lib, &self.cam, self.view);

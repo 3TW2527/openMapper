@@ -153,6 +153,8 @@ pub struct TimetableUi {
     hide_lines: bool,
     /// New trips are saved as type 2 (None: not read from the settings yet).
     pub new_typ2: Option<bool>,
+    /// How stop edits change the destination sign (None: not read from the settings yet).
+    pub sign_follow: Option<SignFollow>,
     /// The lines at each stop, and when they were read.
     lines_at: HashMap<i64, Vec<String>>,
     lines_read: Option<std::time::Instant>,
@@ -162,6 +164,38 @@ pub struct TimetableUi {
     pointer: Option<egui::Pos2>,
     /// To be told in the window.
     notes: Vec<String>,
+}
+
+/// How far editing a trip's stops changes its destination sign.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SignFollow {
+    /// The sign is only what is typed.
+    Never,
+    /// It follows the last stop while it is empty or shows the last stop's name.
+    Matching,
+    /// As `Matching`, but a stop picked on the map always puts its name there.
+    #[default]
+    Always,
+}
+
+impl SignFollow {
+    /// Whether the sign takes the new last stop's name: it showed `sign`, the last stop
+    /// before was `old_last`, and the stop was picked on the map or not.
+    fn takes(self, sign: &str, old_last: Option<&str>, picked: bool) -> bool {
+        match self {
+            SignFollow::Never => false,
+            SignFollow::Always if picked => true,
+            _ => sign.trim().is_empty() || old_last == Some(sign.trim()),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            SignFollow::Never => tr("Never change it", "Никогда не менять"),
+            SignFollow::Matching => tr("Only if empty or the last stop's name", "Только если пусто или название последней остановки"),
+            SignFollow::Always => tr("Map picking always replaces it", "Выбор на карте всегда заменяет"),
+        }
+    }
 }
 
 /// What the route shown was found on: the roads and the waypoints.
@@ -684,12 +718,16 @@ impl TimetableUi {
         };
         let Some(doc) = ed.doc.as_mut() else { return };
         let terminus = self.stop_name(&doc.timetable, id);
+        let follow = self.sign_follow.unwrap_or_default();
         if let Some(t) = doc.timetable.trip_mut(&trip) {
             if t.stations.last() == Some(&id) {
                 return;
             }
+            let old_last = t.stations.last().map(|id| self.stop_name_raw(id));
+            if follow.takes(&t.terminus, old_last.as_deref(), true) {
+                t.terminus = terminus;
+            }
             t.stations.push(id);
-            t.terminus = terminus;
         }
         doc.timetable.touch_route(&trip);
     }
@@ -963,6 +1001,16 @@ impl TimetableUi {
                 }
                 tt.touch_trip(&name);
             }
+            ui.label(tr("Stop edits", "Правка остановок")).on_hover_text(tr("Whether adding, moving or removing stops changes the destination sign; the same for every trip, and kept when the editor is closed", "Меняют ли табличку добавление, перестановка и удаление остановок; одно для всех рейсов, сохраняется после закрытия редактора"));
+            let mut follow = self.sign_follow.unwrap_or_default();
+            egui::ComboBox::from_id_salt("tt sign follow").selected_text(follow.label()).show_ui(ui, |ui| {
+                for v in [SignFollow::Never, SignFollow::Matching, SignFollow::Always] {
+                    ui.selectable_value(&mut follow, v, v.label());
+                }
+            });
+            if follow != self.sign_follow.unwrap_or_default() {
+                self.sign_follow = Some(follow);
+            }
             ui.label(tr("Line", "Линия")).on_hover_text(tr("The line number the trip shows; the line of this number lists it among its trips", "Номер линии, который показывает рейс; линия с этим номером показывает его среди своих рейсов"));
             let mut l = t.line.clone();
             if ui.add(egui::TextEdit::singleline(&mut l).desired_width(60.0)).changed() {
@@ -1073,10 +1121,11 @@ impl TimetableUi {
         if let Some(order) = order {
             let terminus = stations.last().map(|id| self.stop_name(tt, *id));
             let Some(tm) = tt.trip_mut(&name) else { return };
-            // (the sign follows the last stop while it showed the last stop's name)
+            // (the sign follows the last stop while it showed the last stop's name, unless
+            // it is set never to change)
             if let Some(term) = terminus {
                 let old_last = t.stations.last().map(|id| self.stop_name_raw(id));
-                if tm.terminus.trim().is_empty() || old_last.as_deref() == Some(tm.terminus.trim()) {
+                if self.sign_follow.unwrap_or_default().takes(&tm.terminus, old_last.as_deref(), false) {
                     tm.terminus = term;
                 }
             }
@@ -1663,4 +1712,22 @@ fn time_edit(ui: &mut egui::Ui, t: &mut (u32, u32)) {
     ui.label(":");
     ui.add(egui::DragValue::new(&mut t.1).range(0..=59).custom_formatter(|v, _| format!("{:02}", v as i32)));
     ui.spacing_mut().item_spacing.x = 8.0;
+}
+
+#[cfg(test)]
+mod sign_tests {
+    use super::SignFollow::*;
+
+    #[test]
+    fn the_sign_changes_as_set() {
+        for picked in [true, false] {
+            assert!(!Never.takes("", None, picked));
+            assert!(!Never.takes("Mitte", Some("Mitte"), picked));
+            assert!(Matching.takes("", None, picked));
+            assert!(Matching.takes("Mitte ", Some("Mitte"), picked));
+            assert!(!Matching.takes("Depot", Some("Mitte"), picked));
+        }
+        assert!(Always.takes("Depot", Some("Mitte"), true));
+        assert!(!Always.takes("Depot", Some("Mitte"), false));
+    }
 }
